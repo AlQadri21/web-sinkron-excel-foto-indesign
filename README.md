@@ -2,9 +2,29 @@
 
 Web tool untuk menyamakan nama pada file Excel/CSV dengan nama file foto dalam folder, lalu menghasilkan file Data Merge (`.txt` tab-delimited atau `.csv`) untuk Adobe InDesign dengan kolom `@Foto`.
 
+## Struktur project
+
+```text
+.
+├── index.html
+├── css/
+│   └── style.css
+├── js/
+│   └── app.js
+└── assets/
+    ├── foto-kosong.jpg
+    └── foto-kosong-thumb.jpg
+```
+
 ## Cara menjalankan
 
-Buka `index.html` di browser modern, atau sajikan folder ini dengan static web server apa pun. Tidak ada proses build.
+Sajikan folder ini dengan static web server apa pun. Contoh:
+
+```bash
+python3 -m http.server 8000
+```
+
+Lalu buka `http://localhost:8000`. Tidak ada proses build.
 
 ## Fitur
 
