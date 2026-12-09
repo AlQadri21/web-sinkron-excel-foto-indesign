@@ -74,14 +74,14 @@ function eytClamp(v, a, b) { return Math.min(b, Math.max(a, v)); }
    holds it to be read, and folds it away. Never the same line
    twice running. */
 var EYT_LINES = [
-  "Hey, I see you.",
+  "Hei, aku lihat kamu.",
   "Boop.",
-  "That tickles.",
-  "Hi there!",
-  "Stop poking me.",
-  "I'm watching you.",
-  "Again? Okay.",
-  "You found me."
+  "Geli, tau.",
+  "Halo!",
+  "Jangan dicolek terus.",
+  "Aku lagi ngawasin kamu.",
+  "Lagi? Ya sudah.",
+  "Ketemu juga."
 ];
 var EYT_TINTS = ["#3b5bff", "#179c52", "#e0307f"];
 var EYT_KEY_MS = 38;

@@ -4,9 +4,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
-    <meta name="description" content="Cocokkan nama di Excel/CSV dengan nama file foto, lalu unduh file Data Merge untuk Adobe InDesign. File diproses langsung di browser, tanpa diunggah ke server." />
-    <link rel="icon" href="data:," />
-    <title>Sinkron Excel &amp; Foto — Data Merge InDesign</title>
+    <meta name="description" content="DatDetDot: cocokkan nama di Excel/CSV dengan nama file foto, lalu unduh file Data Merge untuk Adobe InDesign. File diproses langsung di browser, tanpa diunggah ke server." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%23050505%27/%3E%3Crect x=%2714%27 y=%2714%27 width=%2736%27 height=%2736%27 rx=%2711%27 fill=%27%23f5f5f5%27/%3E%3Crect x=%2724%27 y=%2727%27 width=%275%27 height=%2710%27 rx=%272.5%27 fill=%27%23050505%27/%3E%3Crect x=%2735%27 y=%2727%27 width=%275%27 height=%2710%27 rx=%272.5%27 fill=%27%23050505%27/%3E%3C/svg%3E" />
+    <title>DatDetDot — Cocokkan Nama Excel &amp; Foto</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600;700&display=swap" rel="stylesheet" />
@@ -19,62 +19,15 @@
          alamat stream dipasang JS hanya saat radio benar-benar
          diputar, jadi membuka halaman tidak memicu unduhan stream
          sebelum autoplay diputuskan browser. -->
-    <div class="player" id="player">
-      <div class="pl-bar">
-        <button class="pl-expand" id="plExpand" type="button" aria-expanded="false" aria-controls="plPanel" aria-label="Buka player radio iSWARA">
-          <span class="pl-sleeve" id="plSleeve" aria-hidden="true"></span>
-          <span class="pl-meta">
-            <span class="pl-name" id="plName">iSWARA Jakarta</span>
-            <span class="pl-sub" id="plSub">101.4 FM · Siaran langsung</span>
-          </span>
-        </button>
-        <button class="pl-skip" id="plPrev" type="button" aria-label="Stasiun sebelumnya">
-          <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="2.4" y="3" width="2" height="10" rx="1"/><path d="M13.6 3.6v8.8c0 .8-.9 1.3-1.6.9L6.2 8.9a1 1 0 0 1 0-1.8l5.8-4.4c.7-.5 1.6 0 1.6.9z"/></svg>
-        </button>
-        <button class="pl-play" id="plPlay" type="button" aria-label="Putar iSWARA Jakarta">
-          <svg class="ic-play" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.3v11.4c0 .8.9 1.3 1.6.9l8.6-5.7c.6-.4.6-1.4 0-1.8L5.6 1.4C4.9 1 4 1.5 4 2.3z"/></svg>
-          <svg class="ic-pause" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3" y="2.5" width="3.6" height="11" rx="1"/><rect x="9.4" y="2.5" width="3.6" height="11" rx="1"/></svg>
-        </button>
-        <button class="pl-skip" id="plNext" type="button" aria-label="Stasiun berikutnya">
-          <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="11.6" y="3" width="2" height="10" rx="1"/><path d="M2.4 3.6v8.8c0 .8.9 1.3 1.6.9l5.8-4.4a1 1 0 0 0 0-1.8L4 2.7c-.7-.5-1.6 0-1.6.9z"/></svg>
-        </button>
-      </div>
-      <div class="pl-progress" aria-hidden="true"><i></i></div>
-      <div class="pl-panel-wrap"><div class="pl-panel" id="plPanel">
-        <div class="pl-now">
-          <div class="pl-live-row">
-            <span class="pl-live" id="plLiveLabel">Siaran langsung</span>
-            <button class="pl-fav" id="plFav" type="button" aria-pressed="false" aria-label="Jadikan stasiun favorit">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 12.6 12 20l-7.5-7.4A5 5 0 1 1 12 6.2a5 5 0 1 1 7.5 6.4z"/></svg>
-            </button>
-          </div>
-          <div class="pl-recent" id="plRecent" aria-label="Lagu terakhir"></div>
-          <p class="pl-status" id="plStatus">Tekan tombol putar untuk mulai mendengarkan.</p>
-          <div class="load-slot" id="plLoading"></div>
-          <div class="pl-times"><span id="plElapsed">0:00</span><span>LIVE</span></div>
-        </div>
-        <div class="pl-stations" id="plStations" role="listbox" aria-label="Pilih stasiun iSWARA"></div>
-        <div class="pl-vol">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9.4 9.4 0 0 1 0 13"/></svg>
-          <input type="range" id="plVol" min="0" max="100" value="10" aria-label="Volume radio" />
-          <span class="vv" id="plVolVal">10%</span>
-        </div>
-        <div class="pl-actions">
-          <button class="pl-ghost" id="plHide" type="button">Sembunyikan</button>
-          <a class="pl-link" href="https://iswaranetwork.com/" target="_blank" rel="noopener">iswaranetwork.com</a>
-        </div>
-      </div></div>
-    </div>
-    <button class="pl-restore hidden" id="plRestore" type="button" aria-label="Tampilkan lagi radio iSWARA"><i aria-hidden="true"></i><span id="plRestoreText">iSWARA Jakarta 96.0</span></button>
-    <audio id="radioAudio" preload="none"></audio>
 
     <div class="wrap">
       <header class="masthead">
         <div class="mast-row">
           <div class="mast-main">
             <p class="mast-eyebrow">Tool Data Merge · Adobe InDesign</p>
-            <h1>Sinkron Excel &amp; Foto untuk InDesign</h1>
-            <p class="lede">Cocokkan nama di Excel dengan nama file foto, lalu unduh file Data Merge untuk Adobe InDesign. Semua file diproses di browser ini — tidak ada yang diunggah ke server.</p>
+            <h1 class="logo"><span class="shiny-text">DatDetDot</span><span class="logo-dots" aria-hidden="true"><i></i><i></i><i></i></span></h1>
+            <p class="subhead">Nama di Excel, fotonya ketemu sendiri.</p>
+            <p class="lede">Pilih file Excel dan folder foto, DatDetDot mencocokkan namanya lalu menyiapkan file Data Merge untuk InDesign. Semua diproses di browser ini, tidak ada yang diunggah.</p>
             <div class="mast-actions">
               <button class="btn sm" id="btnTutorial" type="button">Lihat tutorial</button>
               <span class="mast-note">Tanpa upload · Tanpa akun</span>

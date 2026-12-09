@@ -1588,6 +1588,7 @@ document.addEventListener("error", function(e){
    juga mencabut src supaya unduhan benar-benar berhenti. */
 (function(){
   var player = $("player"), audio = $("radioAudio");
+  if (!player || !audio) return; /* radio dihapus */
   /* Jakarta tetap iSWARA (satu-satunya yang redirect https).
      Kota lain memakai radio populer setempat dengan stream
      https yang terverifikasi bunyi (sumber: radio-browser). */

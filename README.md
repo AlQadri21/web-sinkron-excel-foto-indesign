@@ -1,4 +1,4 @@
-# Web Sinkron Excel & Foto InDesign
+# DatDetDot
 
 Cocokkan nama pada file Excel/CSV dengan nama file foto di folder, lalu unduh file Data Merge (`.txt` atau `.csv`) untuk Adobe InDesign. Kolom foto diawali `@` agar InDesign membacanya sebagai gambar.
 
