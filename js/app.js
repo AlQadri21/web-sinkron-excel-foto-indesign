@@ -32,7 +32,13 @@ function normalize(s){
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
 }
-function baseName(fn){ var i = fn.lastIndexOf("."); return i > 0 ? fn.slice(0, i) : fn; }
+function baseName(fn){
+  var b = fn, i = b.lastIndexOf(".");
+  if (i > 0) b = b.slice(0, i);
+  /* "Ahmad.jpg.jpg" -> "Ahmad" */
+  while ((i = b.lastIndexOf(".")) > 0 && IMG_EXT.indexOf(b.slice(i + 1).toLowerCase()) >= 0) b = b.slice(0, i);
+  return b;
+}
 function extOf(fn){ var i = fn.lastIndexOf("."); return i > 0 ? fn.slice(i + 1).toLowerCase() : ""; }
 function lev(a, b){
   if (a.length > 64) a = a.slice(0, 64);
@@ -55,8 +61,16 @@ function similarity(a, b){
   if (!a || !b) return 0;
   if (a === b) return 1;
   var mx = Math.max(a.length, b.length);
-  if (Math.abs(a.length - b.length) > mx * 0.45) return 0;
-  return 1 - lev(a, b) / mx;
+  var score = Math.abs(a.length - b.length) > mx * 0.45 ? 0 : 1 - lev(a, b) / mx;
+  /* Satu nama terkandung di nama lain (gelar, nomor urut, suffix
+     kelas) atau urutan kata terbalik: tandai mirip agar dicek,
+     jangan sampai hilang jadi belum cocok. */
+  var ta = a.split(" "), tb = b.split(" ");
+  var small = ta.length <= tb.length ? ta : tb, big = ta.length <= tb.length ? tb : ta;
+  if (small.length >= 2 && small.every(function(t){ return big.indexOf(t) >= 0; })){
+    score = Math.max(score, ta.length === tb.length ? 0.92 : 0.86);
+  }
+  return score;
 }
 function esc(s){
   return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
@@ -69,6 +83,93 @@ function toast(msg){
 }
 function debounce(fn, ms){
   var h; return function(){ var a = arguments, s = this; clearTimeout(h); h = setTimeout(function(){ fn.apply(s, a); }, ms); };
+}
+/* ---------- Loading pixel-grid ----------
+   Adaptasi vanilla dari komponen React pengguna: grid 3x3,
+   wavefront chevron (delay = (kolom + |baris-1|) * 90ms,
+   siklus 650ms), label shimmer, timer elapsed mono yang
+   berdetak tiap 100ms. opts.elapsed=false untuk keadaan
+   menunggu data belum lengkap (bukan proses berjalan). */
+function pixelLoader(label, opts){
+  opts = opts || {};
+  var el = document.createElement("div");
+  el.className = "px-loader"; el.setAttribute("role", "status");
+  var grid = document.createElement("span");
+  grid.className = "px-grid"; grid.setAttribute("aria-hidden", "true");
+  for (var i = 0; i < 9; i++){
+    var cell = document.createElement("i");
+    var r = Math.floor(i / 3), c = i % 3;
+    cell.style.animationDelay = ((c + Math.abs(r - 1)) * 90) + "ms";
+    grid.appendChild(cell);
+  }
+  var lab = document.createElement("span");
+  lab.className = "px-label"; lab.textContent = label;
+  el.appendChild(grid); el.appendChild(lab);
+  var timer = null;
+  if (opts.elapsed !== false){
+    var time = document.createElement("span");
+    time.className = "px-time"; time.textContent = "0.0s";
+    el.appendChild(time);
+    var ds = 0;
+    timer = setInterval(function(){
+      ds++;
+      var total = ds / 10;
+      time.textContent = total < 60 ? total.toFixed(1) + "s"
+        : Math.floor(total / 60) + "m " + (total % 60).toFixed(1) + "s";
+    }, 100);
+  }
+  el.setLabel = function(t){ lab.textContent = t; };
+  el.stop = function(){ if (timer) clearInterval(timer); };
+  return el;
+}
+function showLoader(slotId, label, opts){
+  clearLoader(slotId);
+  var slot = $(slotId); if (!slot) return null;
+  var loader = pixelLoader(label, opts);
+  slot.appendChild(loader);
+  slot.classList.remove("hidden");
+  return loader;
+}
+function clearLoader(slotId){
+  var slot = $(slotId); if (!slot) return;
+  var old = slot.querySelector(".px-loader");
+  if (old && old.stop) old.stop();
+  slot.innerHTML = "";
+}
+/* Keadaan data belum lengkap: satu sisi sudah dipilih, sisi
+   lain belum. Loader tanpa timer — ini menunggu, bukan proses. */
+function updateWaitBar(){
+  var bar = $("waitBar"); if (!bar) return;
+  if (typeof revealState !== "undefined" && revealState === "loading") return;
+  if (bar.dataset.error === "1") return;
+  var label = "";
+  if (state.rows.length && !state.photos.length) label = "Menunggu folder foto untuk mulai mencocokkan";
+  else if (!state.rows.length && state.photos.length) label = "Menunggu file Excel untuk mulai mencocokkan";
+  if (!label){ bar.classList.add("hidden"); bar.dataset.label = ""; clearLoader("waitBar"); return; }
+  if (bar.dataset.label !== label){
+    bar.dataset.label = label;
+    showLoader("waitBar", label, { elapsed: false });
+  }
+  bar.classList.remove("hidden");
+}
+
+/* Keadaan error pada bar loading: progres berhenti dengan
+   tanda x merah dan pesan penyebabnya — bukan cuma berhasil. */
+var loadErrorTimer = null;
+function showLoadError(msg){
+  var bar = $("waitBar"); if (!bar){ toast(msg); return; }
+  if (typeof revealTimer !== "undefined" && revealTimer){ clearInterval(revealTimer); revealTimer = null; }
+  if (typeof revealState !== "undefined") revealState = "idle";
+  bar.dataset.error = "1";
+  bar.classList.add("error");
+  bar.innerHTML = '<span class="match-label">' + esc(msg) + '</span>' +
+    '<span class="match-track">[=#####x............]</span>' +
+    '<span class="match-pct">Gagal</span>';
+  bar.classList.remove("hidden");
+  clearTimeout(loadErrorTimer);
+  loadErrorTimer = setTimeout(function(){
+    if (bar.dataset.error === "1"){ bar.classList.add("hidden"); bar.classList.remove("error"); bar.dataset.error = ""; bar.innerHTML = ""; }
+  }, 8000);
 }
 var _pm = null, _pmLen = -1;
 function photoById(id){
@@ -308,7 +409,7 @@ function runMatch(){
     for (var i = 0; i < cands.length; i++){
       if (!usedBy[cands[i].id]){
         state.matches[ri] = { photoId: cands[i].id, kind: "exact", score: 1 };
-        usedBy[cands[i].id] = ri; break;
+        usedBy[cands[i].id] = true; break;
       }
     }
   });
@@ -322,14 +423,15 @@ function runMatch(){
     state.processing = false;
     $("procBar").classList.add("hidden");
     $("procNote").classList.add("hidden");
+    clearLoader("procNote");
     render();
-    if (ms != null) toast("Pencocokan selesai dalam " + ms + " — " + state.rows.length + " nama × " + state.photos.length + " foto.");
+    if (ms != null) toast("Pencocokan selesai: " + state.rows.length + " nama × " + state.photos.length + " foto dalam " + ms + ".");
   }
   if (!pending.length || !state.photos.length){ finish(null); return; }
   if (pending.length <= CHUNK){
     pending.forEach(function(ri){
       var r = bestFuzzy(state.rowNorm[ri], idx, usedBy);
-      if (r && r.s >= 0.8){ state.matches[ri] = { photoId: r.p.id, kind: "similar", score: r.s }; usedBy[r.p.id] = ri; }
+      if (r && r.s >= 0.8){ state.matches[ri] = { photoId: r.p.id, kind: "similar", score: r.s }; usedBy[r.p.id] = true; }
     });
     finish(null); return;
   }
@@ -337,6 +439,7 @@ function runMatch(){
   state.processing = true;
   $("procBar").classList.remove("hidden");
   $("procNote").classList.remove("hidden");
+  var procLoader = showLoader("procNote", "Mencari foto untuk nama yang mirip");
   render();
   var i = 0;
   (function step(){
@@ -345,11 +448,11 @@ function runMatch(){
     for (; i < end; i++){
       var ri = pending[i];
       var r = bestFuzzy(state.rowNorm[ri], idx, usedBy);
-      if (r && r.s >= 0.8){ state.matches[ri] = { photoId: r.p.id, kind: "similar", score: r.s }; usedBy[r.p.id] = ri; }
+      if (r && r.s >= 0.8){ state.matches[ri] = { photoId: r.p.id, kind: "similar", score: r.s }; usedBy[r.p.id] = true; }
     }
     var pct = Math.round(i / pending.length * 100);
     $("procBar").firstElementChild.style.width = pct + "%";
-    $("procNote").textContent = "Memproses pencocokan nama mirip… " + i + " dari " + pending.length + " nama (" + pct + "%). Halaman tetap bisa dipakai.";
+    if (procLoader) procLoader.setLabel("Mencari foto untuk nama yang mirip · " + i + " dari " + pending.length + " nama (" + pct + "%)");
     if (i < pending.length) setTimeout(step, 0);
     else finish((performance.now() - t0).toFixed(0) + " ms");
   })();
@@ -379,20 +482,47 @@ var xlsxPromise = null;
 function loadXLSX(){
   if (typeof XLSX !== "undefined") return Promise.resolve();
   if (!xlsxPromise){
+    /* File lokal dulu (tidak tergantung internet/CDN), lalu CDN
+       bergantian: satu diblokir/gangguan, coba berikutnya.
+       Gagal total -> promise dibuang supaya pilihan berikutnya
+       benar-benar mencoba lagi, bukan memakai kegagalan lama. */
+    var cdns = [
+      "js/xlsx.full.min.js",
+      "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js",
+      "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js",
+      "https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js"
+    ];
     xlsxPromise = new Promise(function(res, rej){
-      var sc = document.createElement("script");
-      sc.src = "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js";
-      sc.onload = res; sc.onerror = rej;
-      document.head.appendChild(sc);
+      (function coba(i){
+        if (i >= cdns.length){ xlsxPromise = null; rej(new Error("xlsx cdn")); return; }
+        var sc = document.createElement("script");
+        sc.src = cdns[i];
+        sc.onload = function(){ typeof XLSX !== "undefined" ? res() : coba(i + 1); };
+        sc.onerror = function(){ sc.remove(); coba(i + 1); };
+        document.head.appendChild(sc);
+      })(0);
     });
   }
   return xlsxPromise;
 }
 function loadSheet(name){
   var ws = state.workbook && state.workbook.Sheets ? state.workbook.Sheets[name] : null;
-  if (!ws){ toast("Sheet tidak ditemukan di file ini."); return; }
+  if (!ws){ showLoadError("Sheet tersebut tidak ditemukan di file ini."); return; }
   var aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "", raw: false });
+  applyAoa(aoa);
+}
+/* Terapkan data tabel (baris pertama = judul kolom) ke state.
+   Dipakai loadSheet dan data contoh tutorial. */
+function applyAoa(aoa){
   aoa = aoa.filter(function(r){ return r.some(function(c){ return String(c).trim() !== ""; }); });
+  /* Judul laporan di atas header: cari baris header sungguhan
+     (ada sel berbunyi nama/siswa/murid/guru) di 5 baris pertama. */
+  for (var hi = 1; hi < Math.min(5, aoa.length); hi++){
+    if (aoa[hi].length >= 2 && aoa[hi].some(function(c){
+      var v = String(c).trim();
+      return v.length <= 30 && !/\d/.test(v) && /^(nama|siswa|murid|guru|peserta)\b/i.test(v);
+    })){ aoa = aoa.slice(hi); break; }
+  }
   if (!aoa.length){ state.headers = []; state.rows = []; state.rowNorm = []; state.matches = []; render(); return; }
   /* Judul kolom kosong diisi "Kolom N"; judul yang sama persis
      diberi nomor — InDesign menolak nama field yang ganda. */
@@ -408,7 +538,16 @@ function loadSheet(name){
     for (var i = 0; i < state.headers.length; i++) o.push(String(r[i] == null ? "" : r[i]).trim());
     return o;
   });
-  var guess = state.headers.findIndex(function(h){ return /nama|name|siswa|murid/i.test(h); });
+  /* "Nama Kelas" jangan sampai mengalahkan "Nama Siswa". */
+  var guess = -1, guessScore = 0;
+  state.headers.forEach(function(h, i){
+    var s = 0;
+    if (/nama\s*(siswa|murid|guru|peserta|anak)/i.test(h)) s = 4;
+    else if (/^nama$/i.test(h.trim())) s = 3;
+    else if (/nama|name|siswa|murid/i.test(h)) s = 2;
+    if (/kelas|sekolah|mapel|mata pelajaran|ruang|jurusan|wali/i.test(h)) s = Math.min(s, 1);
+    if (s > guessScore){ guessScore = s; guess = i; }
+  });
   state.nameCol = guess >= 0 ? guess : 0;
   /* Nama ternormalisasi di-cache sekali di sini — render,
      pencarian, dan fuzzy tidak lagi menjalankan normalize()
@@ -423,25 +562,26 @@ function loadSheet(name){
 }
 function handleExcelFile(file){
   if (!file) return;
-  toast("Memuat file Excel…");
+  showLoader("excelLoading", "Membaca file Excel");
   loadXLSX().then(function(){
     var reader = new FileReader();
-    reader.onerror = function(){ toast("File gagal dibaca dari perangkat — coba pilih ulang filenya."); };
+    reader.onerror = function(){ clearLoader("excelLoading"); showLoadError("File Excel tidak bisa dibaca. Coba pilih file itu lagi."); };
     reader.onload = function(e){
       try { state.workbook = XLSX.read(new Uint8Array(e.target.result), { type: "array" }); }
-      catch (err){ toast("File Excel tidak bisa dibaca. Pastikan formatnya .xlsx, .xls, atau .csv."); return; }
+      catch (err){ clearLoader("excelLoading"); showLoadError("File Excel rusak atau formatnya salah. Gunakan .xlsx, .xls, .xlsm, atau .csv."); return; }
       var names = state.workbook.SheetNames || [];
-      if (!names.length){ state.workbook = null; toast("File ini tidak berisi sheet apa pun."); return; }
+      if (!names.length){ state.workbook = null; clearLoader("excelLoading"); showLoadError("File ini tidak memiliki sheet."); return; }
       $("sheetSel").innerHTML = names.map(function(n){ return "<option>" + esc(n) + "</option>"; }).join("");
       $("sheetField").classList.toggle("hidden", names.length <= 1);
       $("excelName").textContent = file.name + " · " + names.length + " sheet";
       $("excelName").classList.remove("hidden");
       $("dropExcel").classList.add("has");
       loadSheet(names[0]);
-      toast("Excel terbaca: " + state.rows.length + " baris nama.");
+      clearLoader("excelLoading");
+      toast("File Excel terbaca: " + state.rows.length + " baris data.");
     };
     reader.readAsArrayBuffer(file);
-  }, function(){ toast("Library Excel gagal dimuat — cek koneksi internet lalu coba lagi."); });
+  }, function(){ clearLoader("excelLoading"); showLoadError("Komponen pembaca Excel gagal dimuat. Periksa koneksi internet, lalu coba lagi."); });
 }
 
 /* ---------- Foto ---------- */
@@ -450,11 +590,12 @@ function filesToEntries(fileList){
 }
 function addPhotos(entries){
   revokePhotoURLs();
+  _pm = null; _pmLen = -1; /* folder baru, cache id lama tidak berlaku */
   state.photos = [];
-  var added = 0, seenRel = {};
+  var added = 0, skipped = 0, seenRel = {};
   for (var i = 0; i < entries.length; i++){
     var f = entries[i].file;
-    if (!f || IMG_EXT.indexOf(extOf(f.name)) < 0) continue;
+    if (!f || IMG_EXT.indexOf(extOf(f.name)) < 0){ skipped++; continue; }
     var rel = entries[i].rel || f.webkitRelativePath || f.name;
     /* Kunci dedupe = path + ukuran + waktu ubah: file yang sama
        persis tidak dihitung dua kali, tapi dua foto berbeda yang
@@ -469,15 +610,24 @@ function addPhotos(entries){
     });
     added++;
   }
-  if (!added){ toast("Tidak ada file gambar yang ditemukan di pilihan itu."); render(); return; }
+  clearLoader("fotoLoading");
+  if (!added){
+    showLoadError("Tidak ada file foto yang ditemukan" + (skipped ? " (" + skipped + " file dilewati, formatnya tidak didukung)" : "") + ". Pilih folder atau file gambar lain.");
+    runMatch(); return;
+  }
   state.photos.sort(function(a, b){ return a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0; });
   var root = state.photos[0].rel.indexOf("/") >= 0 ? state.photos[0].rel.split("/")[0] : "file pilihan";
-  $("fotoName").textContent = state.photos.length + " foto terbaca · folder: " + root;
+  $("fotoName").textContent = state.photos.length + " foto terbaca · Folder: " + root;
   $("fotoName").classList.remove("hidden");
   $("dropFoto").classList.add("has");
   view.page = 1;
   runMatch();
-  toast(state.photos.length + " foto terbaca dari folder.");
+  var normCount = {}, dupFoto = 0;
+  state.photos.forEach(function(p){ normCount[p.norm] = (normCount[p.norm] || 0) + 1; });
+  Object.keys(normCount).forEach(function(k){ if (normCount[k] > 1) dupFoto++; });
+  toast(state.photos.length + " foto terbaca."
+    + (dupFoto ? " Ada " + dupFoto + " nama foto yang sama di folder berbeda, periksa yang terpilih." : "")
+    + (skipped ? " " + skipped + " file dilewati (format tidak didukung)." : ""));
 }
 
 /* ---------- Hitungan & render (maks 50 baris per halaman) ---------- */
@@ -520,7 +670,7 @@ function deferSuggestions(ris){
       if (!slot) continue;
       var sugs = suggestionsFor(ri);
       if (sugs.length){
-        slot.innerHTML = "Mungkin: " + sugs.map(function(x){
+        slot.innerHTML = "Saran: " + sugs.map(function(x){
           return '<button type="button" data-sug="' + ri + ':' + x.p.id + '">' + esc(x.p.fileName) + " (" + Math.round(x.s * 100) + "%)</button>";
         }).join(" · ");
       }
@@ -530,11 +680,49 @@ function deferSuggestions(ris){
   if (window.requestIdleCallback) requestIdleCallback(function(){ setTimeout(step, 0); }, { timeout: 600 });
   else setTimeout(step, 60);
 }
+var revealState = "idle"; /* idle | loading | shown */
+var revealTimer = null;
 function render(){
   renderSeq++;
   var has = state.rows.length > 0 || state.photos.length > 0;
-  $("hasilSection").classList.toggle("hidden", !has);
-  $("outputSection").classList.toggle("hidden", state.rows.length === 0);
+  var complete = state.rows.length > 0 && state.photos.length > 0;
+  var tutOpen = document.body.classList.contains("tut-open");
+  if (!complete){
+    revealState = "idle";
+    if (revealTimer){ clearInterval(revealTimer); revealTimer = null; }
+  }
+  else if (revealState === "idle" && !tutOpen){
+    /* Data baru lengkap: loading 5 detik dengan progres
+       [=#......] yang #-nya tumbuh kiri ke kanan, lalu hasil
+       muncul dengan transisi halus, tidak tiba-tiba. */
+    revealState = "loading";
+    var bar = $("waitBar");
+    bar.innerHTML = '<span class="match-label">Mencocokkan nama dengan foto</span>' +
+      '<span class="match-track" id="matchTrack">[=#.................]</span>' +
+      '<span class="match-pct" id="matchPct">0%</span>';
+    bar.classList.remove("hidden");
+    var t0 = Date.now();
+    revealTimer = setInterval(function(){
+      var pct = Math.min(100, Math.round((Date.now() - t0) / 5000 * 100));
+      var filled = Math.max(1, Math.round(pct / 100 * 18));
+      var track = $("matchTrack"), pctEl = $("matchPct");
+      if (track) track.textContent = "[=" + "#".repeat(filled) + ".".repeat(18 - filled) + "]";
+      if (pctEl) pctEl.textContent = pct + "%";
+      if (pct >= 100){
+        clearInterval(revealTimer); revealTimer = null;
+        if (revealState !== "loading") return;
+        revealState = "shown";
+        bar.classList.add("hidden"); bar.innerHTML = "";
+        render();
+        [$("hasilSection"), $("outputSection")].forEach(function(el){
+          el.classList.remove("reveal-in"); void el.offsetWidth; el.classList.add("reveal-in");
+        });
+      }
+    }, 100);
+  } else if (tutOpen) revealState = "shown";
+  var showHasil = complete && revealState === "shown";
+  $("hasilSection").classList.toggle("hidden", !showHasil);
+  $("outputSection").classList.toggle("hidden", !showHasil);
   $("btnReset").classList.toggle("hidden", !has);
   $("minorBar").classList.toggle("hidden", !has);
   $("st1").classList.toggle("done", state.rows.length > 0);
@@ -543,15 +731,16 @@ function render(){
   $("st4").classList.toggle("done", state.downloaded);
   $("stExcel").textContent = state.rows.length ? state.rows.length + " baris terbaca" : "belum dipilih";
   $("stFoto").textContent = state.photos.length ? state.photos.length + " foto terbaca" : "belum dipilih";
+  updateWaitBar();
   if (!has) return;
   var c = counts();
   $("stats").innerHTML =
     '<div class="stat"><div class="n">' + c.total + '</div><div class="l">Nama di Excel</div></div>' +
     '<div class="stat"><div class="n">' + c.photos + '</div><div class="l">Foto di folder</div></div>' +
     '<div class="stat ok"><div class="n">' + c.matched + '</div><div class="l">Sudah cocok</div></div>' +
-    '<div class="stat bad"><div class="n">' + c.miss + '</div><div class="l">Belum ada foto</div></div>' +
-    '<div class="stat warn"><div class="n">' + c.extra + '</div><div class="l">Foto tak terpakai</div></div>';
-  $("matchSummary").textContent = c.total ? (c.matched + " dari " + c.total + " nama ketemu fotonya") : "";
+    '<div class="stat bad"><div class="n">' + c.miss + '</div><div class="l">Belum cocok</div></div>' +
+    '<div class="stat warn"><div class="n">' + c.extra + '</div><div class="l">Foto tidak terpakai</div></div>';
+  $("matchSummary").textContent = c.total ? (c.matched + " dari " + c.total + " nama sudah cocok dengan foto") : "";
 
   var list = filteredIdx();
   var pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
@@ -566,16 +755,16 @@ function render(){
     var vph = p ? null : phVirtual();
     var badge, photoCell;
     if (p && m.kind === "exact") badge = '<span class="badge ok">Cocok persis</span>';
-    else if (p && m.kind === "similar") badge = '<span class="badge sim">Mirip ' + Math.round(m.score * 100) + '% — cek dulu</span>';
-    else if (p) badge = '<span class="badge man">Dipilih manual</span>';
+    else if (p && m.kind === "similar") badge = '<span class="badge sim">Mirip ' + Math.round(m.score * 100) + '% · periksa dulu</span>';
+    else if (p) badge = '<span class="badge man">Manual</span>';
     else if (vph) badge = '<span class="badge ph">Foto pengganti</span>';
-    else badge = '<span class="badge none">Belum ada foto</span>';
+    else badge = '<span class="badge none">Belum cocok</span>';
     if (p){
-      photoCell = '<div class="photocell"><img class="thumb" data-tid="' + p.id + '" data-view="' + ri + '" loading="lazy" decoding="async" title="Klik untuk memperbesar" src="' + thumbURL(p) + '" alt="Foto ' + esc(name) + '" /><div><div class="pf">' + esc(p.fileName) + '</div><div class="pp">' + esc(p.rel) + "</div></div></div>";
+      photoCell = '<div class="photocell"><img class="thumb" data-tid="' + p.id + '" data-view="' + ri + '" loading="lazy" decoding="async" title="Klik untuk melihat lebih besar" src="' + thumbURL(p) + '" alt="Foto ' + esc(name) + '" /><div><div class="pf">' + esc(p.fileName) + '</div><div class="pp">' + esc(p.rel) + "</div></div></div>";
     } else if (vph){
       photoCell = '<div class="photocell"><img class="thumb" loading="lazy" decoding="async" src="' + phThumbSrc() + '" alt="Foto pengganti untuk ' + esc(name) + '" /><div><div class="pf">' + esc(vph.fileName) + '</div><div class="pp">' + esc(photoPath(vph)) + "</div></div></div>";
     } else {
-      photoCell = '<div class="photocell"><div class="thumb-ph">—</div><div class="pp">belum ada</div></div>';
+      photoCell = '<div class="photocell"><div class="thumb-ph">—</div><div class="pp">belum ada foto</div></div>';
     }
     var sug = (!p && !state.processing) ? '<div class="suggest" data-sug-slot="' + ri + '"></div>' : "";
     html += '<tr data-row="' + ri + '"><td class="num">' + (ri + 1) + "</td>" +
@@ -587,7 +776,7 @@ function render(){
   watchThumbs($("tbody"));
   deferSuggestions(slice);
   $("emptyState").classList.toggle("hidden", slice.length > 0);
-  $("pageInfo").textContent = list.length ? ("Menampilkan " + (start + 1) + "–" + (start + slice.length) + " dari " + list.length + " · Halaman " + view.page + "/" + pages) : "";
+  $("pageInfo").textContent = list.length ? ((start + 1) + "–" + (start + slice.length) + " dari " + list.length + " nama · Halaman " + view.page + "/" + pages) : "";
   $("pagePrev").disabled = view.page <= 1;
   $("pageNext").disabled = view.page >= pages;
 
@@ -598,7 +787,7 @@ function render(){
   $("extraCount").textContent = extras.length ? "(" + extras.length + " foto)" : "";
   $("extraChips").innerHTML = extras.slice(0, EXTRA_MAX).map(function(p){
     return '<span class="chip">' + esc(p.rel) + "</span>";
-  }).join("") + (extras.length > EXTRA_MAX ? '<span class="chip">+ ' + (extras.length - EXTRA_MAX) + " lainnya</span>" : "");
+  }).join("") + (extras.length > EXTRA_MAX ? '<span class="chip">+ ' + (extras.length - EXTRA_MAX) + " foto lainnya</span>" : "");
   renderOutput();
 }
 
@@ -662,7 +851,7 @@ function assignPhoto(ri, pid){
 }
 function openPicker(ri){
   pickerRow = ri;
-  $("pickerWho").textContent = "Untuk: " + (state.rows[ri][state.nameCol] || "(nama kosong)") + " — " + state.photos.length + " foto tersedia.";
+  $("pickerWho").textContent = "Memilih foto untuk " + (state.rows[ri][state.nameCol] || "(nama kosong)") + " · " + state.photos.length + " foto tersedia";
   $("pickerUnassign").classList.toggle("hidden", !state.matches[ri].photoId);
   $("pickerSearch").value = "";
   $("pickerBk").classList.remove("hidden");
@@ -683,14 +872,14 @@ function renderPicker(q){
     var usedOther = usedBy[p.id] !== undefined && usedBy[p.id] !== pickerRow;
     var cur = state.matches[pickerRow] && state.matches[pickerRow].photoId === p.id;
     html += '<button type="button" data-pick-id="' + p.id + '"' + (usedOther ? " disabled" : "") + '><img class="thumb sm-thumb" data-tid="' + p.id + '" loading="lazy" decoding="async" src="' + thumbURL(p) + '" alt="" /><span><span class="pf">' + esc(p.fileName) + '</span><br/><span class="pp">' + esc(p.rel) + "</span></span>" +
-      (usedOther ? '<span class="used">dipakai baris ' + (usedBy[p.id] + 1) + "</span>" : "") +
-      (cur ? '<span class="used" style="color:var(--accent)">terpilih</span>' : "") + "</button>";
+      (usedOther ? '<span class="used">dipakai di baris ' + (usedBy[p.id] + 1) + "</span>" : "") +
+      (cur ? '<span class="used" style="color:var(--accent)">sedang dipakai</span>' : "") + "</button>";
     shown++;
   }
-  $("pickerList").innerHTML = html || '<div class="empty">Tidak ada foto yang cocok dengan pencarian.</div>';
+  $("pickerList").innerHTML = html || '<div class="empty">Tidak ada foto yang sesuai dengan pencarian ini.</div>';
   watchThumbs($("pickerList"));
   $("pickerNote").textContent = total > PICKER_MAX
-    ? "Menampilkan " + PICKER_MAX + " dari " + total + " foto — ketik nama untuk mempersempit."
+    ? "Menampilkan " + PICKER_MAX + " dari " + total + " foto. Cari nama file untuk mempersempit hasil."
     : (total + " foto ditampilkan.");
 }
 
@@ -779,7 +968,7 @@ function showLb(){
   var p = photoById(m.photoId);
   if (!p) return;
   var name = state.rows[lbRow][state.nameCol] || "";
-  var kindTxt = m.kind === "exact" ? "Cocok persis" : m.kind === "similar" ? ("Mirip " + Math.round(m.score * 100) + "% — perlu dicek") : "Dipilih manual";
+  var kindTxt = m.kind === "exact" ? "Cocok persis" : m.kind === "similar" ? ("Mirip " + Math.round(m.score * 100) + "% · periksa dulu") : "Manual";
   $("lbName").textContent = name || "Pratinjau foto";
   /* Metadata dipisah per baris: nama file, path (dipotong ellipsis
      di CSS, path penuh di tooltip), dan status sebagai badge
@@ -892,17 +1081,17 @@ function updatePhUI(){
     var src = up.thumbUrl || up.url;
     if (prev.getAttribute("src") !== src) prev.src = src;
     $("phUploadName").textContent = up.name;
-    $("phUploadDims").textContent = up.w ? (up.w + " × " + up.h + " px · " + Math.max(1, Math.round(up.file.size / 1024)) + " KB") : "Dimensi tidak terbaca di browser ini — file tetap dipakai apa adanya.";
+    $("phUploadDims").textContent = up.w ? (up.w + " × " + up.h + " px · " + Math.max(1, Math.round(up.file.size / 1024)) + " KB") : "Dimensi gambar tidak terbaca, tetapi file tetap dapat digunakan.";
   } else {
     $("phUploadPrev").removeAttribute("src");
     $("phUploadName").textContent = "Belum ada gambar dipilih";
-    $("phUploadDims").textContent = "Pilih gambar hasil editanmu sendiri (JPG, PNG, WEBP, TIF…).";
+    $("phUploadDims").textContent = "Gunakan gambar buatanmu sendiri. Format JPG, PNG, WEBP, atau TIF.";
   }
   $("phRemoveBtn").disabled = !up;
   $("phCopyBtn").disabled = !up;
   $("phPickBtn").textContent = up ? "Ganti gambar" : "Pilih gambar";
   var v = phVirtual();
-  $("phPathVal").textContent = v ? photoPath(v) : "(pilih gambar dulu)";
+  $("phPathVal").textContent = v ? photoPath(v) : "(belum dipilih)";
 }
 function downloadBlob(blob, name){
   var a = document.createElement("a");
@@ -915,7 +1104,7 @@ function handlePhFile(file){
   if (!file) return;
   var ext = extOf(file.name);
   var isImg = (file.type && file.type.indexOf("image/") === 0) || IMG_EXT.indexOf(ext) >= 0;
-  if (!isImg){ toast("File itu bukan gambar. Pilih file JPG, PNG, WEBP, atau TIF."); return; }
+  if (!isImg){ toast("File tersebut bukan gambar. Pilih file JPG, PNG, WEBP, atau TIF."); return; }
   var url = URL.createObjectURL(file);
   var img = new Image();
   img.onload = function(){
@@ -929,7 +1118,7 @@ function handlePhFile(file){
       if (turl){ up.thumbUrl = turl; updatePhUI(); render(); }
     });
     updatePhUI(); render();
-    toast("Foto pengganti memakai: " + file.name);
+    toast("Foto pengganti diganti menjadi " + file.name + ".");
   };
   img.onerror = function(){
     if (ext === "tif" || ext === "tiff"){
@@ -938,10 +1127,10 @@ function handlePhFile(file){
       clearPhUpload();
       state.ph.upload = { file: file, name: file.name, url: url, thumbUrl: null, w: 0, h: 0 };
       updatePhUI(); render();
-      toast("Foto pengganti memakai: " + file.name + " (pratinjau TIF tidak tampil di browser ini).");
+      toast("Foto pengganti diganti menjadi " + file.name + ". Pratinjau TIF tidak tersedia di browser ini.");
     } else {
       URL.revokeObjectURL(url);
-      toast("Gambar tidak bisa dibaca — file mungkin rusak. Coba gambar lain.");
+      toast("Gambar tidak bisa dibaca. File mungkin rusak — coba gambar lain.");
     }
   };
   img.src = url;
@@ -965,6 +1154,7 @@ function photoPath(p){
 function buildOutput(){
   var fmt = currentFmt(), delim = fmt === "csv" ? "," : "\t";
   var imgCol = $("imgColInput").value.trim() || "@Foto";
+  while (state.headers.indexOf(imgCol) >= 0) imgCol += "2";
   function cell(v){
     v = String(v == null ? "" : v);
     if (fmt === "csv" && /[",\n]/.test(v)) return '"' + v.replace(/"/g, '""') + '"';
@@ -980,35 +1170,8 @@ function buildOutput(){
   return lines.join("\r\n");
 }
 function renderOutput(){
-  if (!state.rows.length) return;
-  /* Pratinjau hanya membangun 21 baris pertama. Versi lama
-     membangun SELURUH string output (ribuan baris) lalu membuang
-     sisanya — pada setiap render dan setiap ketikan di panel
-     output. String penuh hanya dibangun saat Unduh/Salin. */
-  var fmt = currentFmt(), delim = fmt === "csv" ? "," : "\t";
-  var imgCol = $("imgColInput").value.trim() || "@Foto";
-  function cell(v){
-    v = String(v == null ? "" : v);
-    if (fmt === "csv" && /[",\n]/.test(v)) return '"' + v.replace(/"/g, '""') + '"';
-    return v.replace(/[\t\r\n]+/g, " ");
-  }
-  var shownLines = [state.headers.map(cell).concat([cell(imgCol)]).join(delim)], total = 0;
-  for (var ri = 0; ri < state.rows.length; ri++){
-    var m = state.matches[ri];
-    var rp = m.photoId ? photoById(m.photoId) : null;
-    var p = rp || phVirtual();
-    total++;
-    if (shownLines.length <= 21) shownLines.push(state.rows[ri].map(cell).concat([cell(p ? photoPath(p) : "")]).join(delim));
-  }
-  var shown = shownLines.join("\n");
-  if (total + 1 > 21) shown += "\n… (" + total + " baris data total)";
-  $("outPreview").textContent = shown;
-  var pf = $("previewFileName");
-  if (pf) pf.textContent = safeFileName($("outName").value) + "." + currentFmt();
-  var pc = $("previewCount");
-  if (pc) pc.textContent = total + " baris";
   var pv = $("phPathVal");
-  if (pv){ var v = phVirtual(); pv.textContent = v ? photoPath(v) : "(pilih gambar dulu)"; }
+  if (pv){ var v = phVirtual(); pv.textContent = v ? photoPath(v) : "(belum dipilih)"; }
 }
 /* Nama file dari input pengguna: buang karakter yang dilarang
    sistem file ( / \ : * ? " < > | ) supaya unduhan tidak gagal. */
@@ -1033,6 +1196,42 @@ function resetAll(){
   $("phEnable").checked = false;
   document.querySelectorAll('input[name="phsrc"]').forEach(function(r){ r.checked = r.value === "builtin"; });
   updatePhUI();
+
+/* Ingat setting Data Merge di perangkat ini (localStorage):
+   reload halaman tidak menggeser pilihan pengguna. */
+(function(){
+  var KEY = "sinkron-setting-datamerge-v1";
+  var radios = ["pm", "sep", "fmt", "phsrc"];
+  var texts = ["prefixInput", "imgColInput", "outName"];
+  function save(){
+    if (document.body.classList.contains("tut-open")) return;
+    var s = {};
+    radios.forEach(function(n){
+      var el = document.querySelector('input[name="' + n + '"]:checked');
+      if (el) s[n] = el.value;
+    });
+    texts.forEach(function(id){ s[id] = $(id).value; });
+    s.phEnable = $("phEnable").checked;
+    try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {}
+  }
+  try {
+    var s = JSON.parse(localStorage.getItem(KEY) || "null");
+    if (s){
+      radios.forEach(function(n){
+        if (!s[n]) return;
+        var el = document.querySelector('input[name="' + n + '"][value="' + s[n] + '"]');
+        if (el && !el.checked){ el.checked = true; el.dispatchEvent(new Event("change")); }
+      });
+      texts.forEach(function(id){ if (typeof s[id] === "string") $(id).value = s[id]; });
+      if (typeof s.phEnable === "boolean" && $("phEnable").checked !== s.phEnable){
+        $("phEnable").checked = s.phEnable;
+        $("phEnable").dispatchEvent(new Event("change"));
+      }
+    }
+  } catch (e) {}
+  $("outputSection").addEventListener("change", save);
+  $("outputSection").addEventListener("input", save);
+})();
   state.headers = []; state.rows = []; state.rowNorm = []; state.photos = []; state.matches = [];
   state.workbook = null; state.processing = false; state.downloaded = false;
   view.page = 1; view.q = ""; view.mode = "all";
@@ -1042,6 +1241,7 @@ function resetAll(){
   $("dropExcel").classList.remove("has"); $("dropFoto").classList.remove("has");
   $("sheetField").classList.add("hidden"); $("colField").classList.add("hidden");
   $("procBar").classList.add("hidden"); $("procNote").classList.add("hidden");
+  clearLoader("procNote"); clearLoader("excelLoading"); clearLoader("fotoLoading");
   invalidateSuggestions();
   render();
 }
@@ -1100,7 +1300,7 @@ function dropToEntries(dt){
 }
 
 [["dropExcel", function(dt){ if (dt.files && dt.files.length) handleExcelFile(dt.files[0]); }],
- ["dropFoto", function(dt){ dropToEntries(dt).then(function(list){ if (list.length) addPhotos(list); }); }]].forEach(function(pair){
+ ["dropFoto", function(dt){ showLoader("fotoLoading", "Membaca folder foto"); dropToEntries(dt).then(function(list){ if (list.length) addPhotos(list); else clearLoader("fotoLoading"); }); }]].forEach(function(pair){
   var el = $(pair[0]);
   el.addEventListener("dragover", function(e){ e.preventDefault(); el.classList.add("over"); });
   el.addEventListener("dragleave", function(){ el.classList.remove("over"); });
@@ -1120,12 +1320,12 @@ $("tbody").addEventListener("click", function(e){
     e.preventDefault();
     var parts = sug.getAttribute("data-sug").split(":");
     assignPhoto(parseInt(parts[0], 10), parseInt(parts[1], 10));
-    toast("Foto dipasangkan.");
+    toast("Foto berhasil dipasangkan.");
     return;
   }
   var pick = e.target.closest("button[data-pick]");
   if (pick){
-    if (!state.photos.length){ toast("Belum ada foto — pilih folder foto dulu."); return; }
+    if (!state.photos.length){ toast("Belum ada foto yang dipilih. Pilih folder foto terlebih dahulu."); return; }
     openPicker(parseInt(pick.getAttribute("data-pick"), 10));
   }
 });
@@ -1148,7 +1348,7 @@ $("pickerList").addEventListener("click", function(e){
   e.preventDefault();
   assignPhoto(pickerRow, parseInt(btn.getAttribute("data-pick-id"), 10));
   closePicker();
-  toast("Foto dipasangkan manual.");
+  toast("Foto berhasil dipasangkan.");
 });
 $("pickerUnassign").addEventListener("click", function(){
   assignPhoto(pickerRow, null); closePicker(); toast("Pasangan foto dilepas.");
@@ -1274,7 +1474,7 @@ $("phFile").addEventListener("change", function(){ handlePhFile(this.files[0]); 
 $("phRemoveBtn").addEventListener("click", function(){
   clearPhUpload();
   updatePhUI(); render();
-  toast("Foto pengganti hasil upload dihapus.");
+  toast("Gambar pengganti pilihanmu dihapus.");
 });
 $("phCopyBtn").addEventListener("click", function(){
   var up = state.ph.upload;
@@ -1285,16 +1485,16 @@ $("phDownloadTpl").addEventListener("click", function(){
      gambar persis yang tampil di pratinjau. File besar ini
      hanya diambil saat tombol diklik, tidak saat halaman dibuka. */
   function done(){
-    toast("Template " + BUILTIN_PH_NAME + " terunduh (4000 × 6000 px). Letakkan sesuai path di kolom @Foto.");
+    toast("Template " + BUILTIN_PH_NAME + " terunduh. Letakkan file itu sesuai path pada kolom foto.");
   }
   function fallbackCanvas(){
     var cv = document.createElement("canvas");
     cv.width = 4000; cv.height = 6000;
     var ctx = cv.getContext("2d");
-    if (!ctx || !cv.toBlob){ toast("Template gagal diunduh — coba lagi."); return; }
+    if (!ctx || !cv.toBlob){ toast("Template gagal diunduh. Coba lagi."); return; }
     drawPlaceholderArt(ctx, 4000, 6000);
     cv.toBlob(function(b){
-      if (!b){ toast("Template gagal diunduh — coba lagi."); return; }
+      if (!b){ toast("Template gagal diunduh. Coba lagi."); return; }
       downloadBlob(b, BUILTIN_PH_NAME); done();
     }, "image/jpeg", 0.92);
   }
@@ -1315,13 +1515,7 @@ $("btnDownload").addEventListener("click", function(){
   download(base + "." + fmt, buildOutput(), "text/plain");
   state.downloaded = true;
   $("st4").classList.add("done");
-  toast("File merge terunduh. Tinggal pilih file ini sebagai Data Source di InDesign.");
-});
-$("btnCopy").addEventListener("click", function(){
-  var txt = buildOutput();
-  function done(){ toast("Teks merge tersalin — tempel ke file .txt lalu pakai sebagai Data Source."); }
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, function(){ fallbackCopy(txt); done(); });
-  else { fallbackCopy(txt); done(); }
+  toast("File Data Merge terunduh. Pilih file ini sebagai Data Source di InDesign.");
 });
 function fallbackCopy(txt){
   var ta = document.createElement("textarea");
@@ -1330,18 +1524,42 @@ function fallbackCopy(txt){
   try { document.execCommand("copy"); } catch (e) {}
   ta.remove();
 }
-$("btnReport").addEventListener("click", function(){
-  var c = counts();
-  var lines = ["Daftar nama yang belum ketemu fotonya", "Total: " + c.miss + " dari " + c.total + " nama", ""];
+/* Salin data bermasalah: langsung intinya saja, 3 kolom tetap
+   (Nama, Masalah, Foto) format tab siap tempel ke spreadsheet.
+   Bahasa sehari-hari supaya orang biasa langsung paham.
+   Urut per masalah: belum ada foto, mirip, lalu foto tanpa Excel. */
+$("btnCopyMiss").addEventListener("click", function(){
+  function cell(v){
+    var s = String(v == null ? "" : v).replace(/[\t\r\n]+/g, " ").trim();
+    /* Nama diawali = + - @ bisa dibaca spreadsheet sebagai rumus */
+    if (/^[=+\-@]/.test(s)) s = "'" + s;
+    return s;
+  }
+  var belum = [], mirip = [], tanpaExcel = [];
   state.rows.forEach(function(row, ri){
-    if (!state.matches[ri].photoId) lines.push((ri + 1) + ". " + (row[state.nameCol] || ""));
+    var m = state.matches[ri] || { photoId: null, kind: null, score: 0 };
+    if (m.photoId && m.kind !== "similar") return;
+    var p = m.photoId ? photoById(m.photoId) : null;
+    var nama = cell(row[state.nameCol]) || "(nama kosong di Excel)";
+    if (p) mirip.push([nama, "Mirip " + Math.round(m.score * 100) + "%, periksa dulu", cell(p.fileName)].join("\t"));
+    else belum.push([nama, "Belum ada foto", ""].join("\t"));
   });
-  if (!c.miss) lines.push("(Semua nama sudah ketemu fotonya.)");
-  download("belum-cocok.txt", lines.join("\r\n"), "text/plain");
-  toast("Daftar belum cocok terunduh.");
+  var used = {};
+  state.matches.forEach(function(m){ if (m && m.photoId) used[m.photoId] = true; });
+  state.photos.forEach(function(p){
+    if (used[p.id]) return;
+    tanpaExcel.push([cell(p.base) || cell(p.fileName), "Ada foto, tapi tidak ada di Excel", cell(p.fileName)].join("\t"));
+  });
+  var lines = ["Nama\tMasalah\tFoto"].concat(belum, mirip, tanpaExcel);
+  var n = lines.length - 1;
+  if (!n){ toast("Semua data sudah cocok, tidak ada yang perlu disalin."); return; }
+  var txt = lines.join("\r\n");
+  function done(){ toast(n + " data bermasalah tersalin. Tempel ke spreadsheet-mu."); }
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, function(){ fallbackCopy(txt); done(); });
+  else { fallbackCopy(txt); done(); }
 });
 
-$("btnReset").addEventListener("click", function(){ resetAll(); toast("Semua data dibersihkan."); });
+$("btnReset").addEventListener("click", function(){ resetAll(); toast("Semua data sudah dibersihkan."); });
 
 /* Jaring pengaman foto: gambar mini yang gagal dimuat (format tak
    terdekode, blob sudah dicabut) diganti placeholder inisial —
@@ -1355,41 +1573,164 @@ document.addEventListener("error", function(e){
   if (p) t.src = photoPlaceholder(p);
 }, true);
 
-/* ---------- Dynamic Island — iSWARA Jakarta ----------
-   Stream MP3 publik dari situs resmi iSWARA (Radiojar),
-   diputar langsung oleh browser — tanpa API key.
-   Saat halaman dibuka radio mencoba memutar sendiri dengan
-   volume awal 10% agar tidak mengagetkan. Kalau browser
-   memblokir autoplay bersuara, stream DIMATIKAN TOTAL (src
-   dicabut) sampai interaksi pertama — fallback lama yang
-   memutar stream tanpa suara tetap mengunduh & mendekode
-   audio terus-menerus dan membuat halaman terasa berat,
-   padahal tidak ada yang terdengar. Berhenti juga mencabut
-   src supaya unduhan/decode stream benar-benar berhenti. */
+/* ---------- Player radio iSWARA multi-kota ----------
+   UI/UX mengikuti pola "Now playing" Bencho Sound: bar kecil
+   (sleeve, nama stasiun, prev/play/next, garis progres live)
+   membuka jadi player penuh selebar bar-nya. Prev/next dan
+   grid stasiun mengganti kota; hati menandai favorit yang
+   jadi stasiun awal kunjungan berikutnya.
+   Stream publik Radiojar per kota, tanpa API key. Radio
+   mencoba autoplay volume tersimpan (awal 10%) agar tidak
+   mengagetkan; kalau browser memblokir autoplay bersuara,
+   stream DIMATIKAN TOTAL (src dicabut) sampai interaksi
+   pertama — stream tanpa suara tetap mengunduh & mendekode
+   audio di latar dan membuat halaman terasa berat. Berhenti
+   juga mencabut src supaya unduhan benar-benar berhenti. */
 (function(){
-  var island = $("island"), audio = $("radioAudio");
-  var STREAM = "https://stream.radiojar.com/4ywdgup3bnzuv";
-  var wantPlay = false;
-  audio.volume = 0.1;
-  function setStatus(t){ $("islStatus").textContent = t; }
-  function setOpen(open){
-    island.classList.toggle("open", open);
-    $("islExpand").setAttribute("aria-expanded", open ? "true" : "false");
+  var player = $("player"), audio = $("radioAudio");
+  /* Jakarta tetap iSWARA (satu-satunya yang redirect https).
+     Kota lain memakai radio populer setempat dengan stream
+     https yang terverifikasi bunyi (sumber: radio-browser). */
+  var STATIONS = [
+    { id: "jakarta",     name: "iSWARA Jakarta",    city: "Jakarta",     freq: "101.4", stream: "https://stream.radiojar.com/4ywdgup3bnzuv" },
+    { id: "makassar",    name: "Venus FM Makassar", city: "Makassar",    freq: "",  stream: "https://stream.zeno.fm/3wiuocujuobtv" },
+    { id: "bandung",     name: "Rama FM Bandung",   city: "Bandung",     freq: "104.7", stream: "https://i.klikhost.com/8330/;" },
+    { id: "jogja",       name: "GCD FM Jogja",      city: "Jogja",       freq: "98.6",  stream: "https://studio1.indostreamers.com:8014/stream/1/" },
+    { id: "medan",       name: "Voks Radio Medan",  city: "Medan",       freq: "", stream: "https://svara-stream.radioddns.net/medan_voksradio" },
+    { id: "banjarmasin", name: "Sun FM Banjarmasin",city: "Banjarmasin", freq: "103.5", stream: "https://a1.siar.us/listen/sunfm/radio.mp3" },
+    { id: "semarang",    name: "Rasika FM Semarang",city: "Semarang",    freq: "", stream: "https://svara-stream.radioddns.net/rasikafm_stereo" },
+    { id: "surabaya",    name: "Elshinta Surabaya", city: "Surabaya",    freq: "",  stream: "https://stream-ssl.arenastreaming.com:8030/surabaya" },
+    { id: "palembang",   name: "Sonora Palembang",  city: "Palembang",   freq: "", stream: "https://mediacp-sg2.arenastreaming.com:8004/stream" }
+  ];
+  function store(k, v){
+    try {
+      if (v === undefined) return localStorage.getItem(k);
+      localStorage.setItem(k, v);
+    } catch (e) { return null; }
   }
+  var favId = store("sinkron-radio-favorit-v2") || "jakarta";
+  var cur = 0;
+  STATIONS.forEach(function(s, i){ if (s.id === favId) cur = i; });
+  var wantPlay = false, elapsedSec = 0, elapsedTimer = null;
+  var savedVol = parseInt(store("sinkron-radio-volume"), 10);
+  audio.volume = (savedVol >= 0 && savedVol <= 100 ? savedVol : 10) / 100;
+  $("plVol").value = Math.round(audio.volume * 100);
+  $("plVolVal").textContent = Math.round(audio.volume * 100) + "%";
+
+  function station(){ return STATIONS[cur]; }
+  function setStatus(t){ $("plStatus").textContent = t; }
+  function setStatusFail(){
+    $("plStatus").innerHTML = "Siaran gagal dimuat di halaman ini. " +
+      '<a href="' + station().stream + '" target="_blank" rel="noopener">Buka siaran langsung</a>';
+  }
+  function fmtElapsed(s){
+    var m = Math.floor(s / 60), d = s % 60;
+    return m + ":" + (d < 10 ? "0" : "") + d;
+  }
+  function startElapsed(){
+    if (elapsedTimer) return;
+    elapsedTimer = setInterval(function(){
+      elapsedSec++;
+      $("plElapsed").textContent = fmtElapsed(elapsedSec);
+    }, 1000);
+  }
+  function stopElapsed(){
+    if (elapsedTimer) clearInterval(elapsedTimer);
+    elapsedTimer = null;
+  }
+  function renderStations(){
+    $("plStations").innerHTML = STATIONS.map(function(s, i){
+      return '<button type="button" class="pl-station-btn' + (i === cur ? " on" : "") +
+        '" data-station="' + i + '" role="option" aria-selected="' + (i === cur) + '"' + '>' +
+        "<b>" + s.city + "</b><span>" + (s.freq ? s.freq + " FM" : s.name.split(" ")[0]) + "</span></button>";
+    }).join("");
+  }
+  function renderStation(){
+    var s = station();
+    $("plName").textContent = s.name;
+    $("plSub").textContent = (s.freq ? s.freq + " FM · " : "") + "Siaran langsung";
+    $("plSleeve").style.filter = "hue-rotate(" + (cur * 38) + "deg)";
+    $("plRestoreText").textContent = s.name + " " + s.freq;
+    $("plFav").setAttribute("aria-pressed", s.id === favId ? "true" : "false");
+    $("plPlay").setAttribute("aria-label",
+      (player.classList.contains("playing") ? "Jeda" : "Putar") + " " + s.name);
+    renderStations();
+    fetchNowPlaying();
+  }
+  /* API Radiojar (publik, CORS terbuka): lagu/acara yang sedang
+     diputar stasiun ini. Judul generik stasiun diabaikan. */
+  var npSeq = 0;
+  function fetchNowPlaying(){
+    var s = station(), seq = ++npSeq;
+    if (s.id !== "jakarta"){ $("plRecent").innerHTML = ""; return; }
+    var sid = s.stream.split("/").pop();
+    fetch("https://www.radiojar.com/api/stations/" + sid + "/now_playing/")
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(d){
+        if (!d || seq !== npSeq) return;
+        var title = (d.title || "").trim(), artist = (d.artist || "").trim();
+        if (title && !/FM|I-RADIO|ISWARA/i.test(title))
+          $("plSub").textContent = s.freq + " FM · " + (artist ? artist + " — " : "") + title;
+        $("plSleeve").style.backgroundImage = "url(" + (d.thumb ||
+          "https://assets-static.iswaranetwork.com/2025/03/PLAYER-ISWARA-2025-COVER.jpg") + ")";
+      })
+      .catch(function(){ /* API gagal: subtitle bawaan tetap */ });
+    /* Riwayat lagu resmi (endpoint yang sama dipakai
+       iswaranetwork.com/streaming) */
+    fetch("https://www.radiojar.com/api/stations/" + sid + "/tracks/")
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(list){
+        if (!list || seq !== npSeq) return;
+        var songs = list.filter(function(t){
+          return t.track && !/ISWARA|I-RADIO/i.test(t.track);
+        }).slice(-3).reverse();
+        $("plRecent").innerHTML = songs.length
+          ? "<span>Lagu terakhir</span>" + songs.map(function(t){
+              return "<p>" + esc((t.artist ? t.artist + " — " : "") + t.track) + "</p>";
+            }).join("")
+          : "";
+      })
+      .catch(function(){});
+  }
+  setInterval(fetchNowPlaying, 30000);
+  function setOpen(open){
+    player.classList.toggle("open", open);
+    $("plExpand").setAttribute("aria-expanded", open ? "true" : "false");
+  }
+  var radioRetry = 0;
   function playRadio(){
     wantPlay = true;
-    setOpen(true);
-    /* Putar ulang dari tepi live: muat ulang stream setiap mulai. */
-    if ((audio.paused && audio.readyState === 0) || audio.ended || audio.dataset.needReload === "1"){
-      audio.src = STREAM; audio.load(); audio.dataset.needReload = "";
+    showLoader("plLoading", "Menghubungkan ke siaran " + station().name);
+    setStatus("Menghubungkan ke siaran…");
+    if (audio.paused){
+      audio.src = station().stream;
+      audio.load(); audio.dataset.needReload = "";
     }
-    setStatus("Menyambung ke stream…");
     var pr = audio.play();
-    if (pr && pr.catch) pr.catch(function(){
+    if (pr && pr.catch) pr.catch(function(err){
+      if (!wantPlay) return; /* pengguna menekan jeda di tengah jalan */
+      if (err && err.name === "NotAllowedError"){
+        wantPlay = false;
+        player.classList.remove("playing");
+        clearLoader("plLoading"); stopElapsed(); renderStation();
+        setStatus("Tekan tombol putar untuk menyalakan radio.");
+        return;
+      }
+      if (radioRetry < 1){
+        radioRetry++;
+        setStatus("Siaran tersendat, mencoba lagi…");
+        setTimeout(function(){
+          if (!wantPlay) return;
+          audio.src = station().stream; audio.load(); audio.dataset.needReload = "";
+          playRadio();
+        }, 900);
+        return;
+      }
+      radioRetry = 0;
       wantPlay = false;
-      island.classList.remove("playing");
-      $("islPlay").setAttribute("aria-label", "Putar iSWARA Jakarta");
-      setStatus("Stream gagal dimuat — periksa koneksi lalu ketuk putar lagi.");
+      player.classList.remove("playing");
+      clearLoader("plLoading"); stopElapsed(); renderStation();
+      setStatusFail();
     });
   }
   function pauseRadio(){
@@ -1400,45 +1741,123 @@ document.addEventListener("error", function(e){
     audio.removeAttribute("src");
     try { audio.load(); } catch (e) {}
     audio.dataset.needReload = "1"; /* mulai lagi = kembali ke siaran live terbaru */
-    island.classList.remove("playing");
-    $("islPlay").setAttribute("aria-label", "Putar iSWARA Jakarta");
-    setStatus("Berhenti. Ketuk putar untuk lanjut mendengarkan live.");
+    player.classList.remove("playing");
+    clearLoader("plLoading"); stopElapsed(); renderStation();
+    setStatus("Radio berhenti. Tekan tombol putar untuk mendengarkan lagi.");
   }
-  $("islPlay").addEventListener("click", function(){
+  function selectStation(i, autoplay){
+    cur = (i + STATIONS.length) % STATIONS.length;
+    elapsedSec = 0; $("plElapsed").textContent = "0:00";
+    renderStation();
+    if (wantPlay || autoplay){
+      /* Ganti stream di tempat: cabut yang lama, sambung kota baru. */
+      audio.pause();
+      audio.src = station().stream; audio.load(); audio.dataset.needReload = "";
+      playRadio();
+    } else {
+      audio.removeAttribute("src");
+      try { audio.load(); } catch (e) {}
+      audio.dataset.needReload = "1";
+      setStatus("Tekan tombol putar untuk mendengarkan " + station().name + ".");
+    }
+  }
+  $("plPlay").addEventListener("click", function(){
     if (audio.paused) playRadio(); else pauseRadio();
   });
-  $("islExpand").addEventListener("click", function(){
-    setOpen(!island.classList.contains("open"));
+  $("plExpand").addEventListener("click", function(){
+    setOpen(!player.classList.contains("open"));
+  });
+  $("plPrev").addEventListener("click", function(){ selectStation(cur - 1); });
+  $("plNext").addEventListener("click", function(){ selectStation(cur + 1); });
+  $("plStations").addEventListener("click", function(e){
+    var btn = e.target.closest("button[data-station]");
+    if (btn) selectStation(parseInt(btn.getAttribute("data-station"), 10));
+  });
+  $("plFav").addEventListener("click", function(){
+    favId = station().id;
+    store("sinkron-radio-favorit-v2", favId);
+    renderStation();
+    setStatus(station().name + " jadi stasiun favoritmu.");
   });
   audio.addEventListener("playing", function(){
-    island.classList.add("playing");
-    $("islPlay").setAttribute("aria-label", "Jeda iSWARA Jakarta");
-    $("islLiveLabel").textContent = "Sedang live";
-    setStatus("Live sekarang dari Jakarta — 101.4 FM.");
+    radioRetry = 0;
+    player.classList.add("playing");
+    clearLoader("plLoading"); startElapsed(); renderStation();
+    setStatus("Sedang siaran langsung dari " + station().city + " · " + station().freq + " FM.");
   });
-  audio.addEventListener("waiting", function(){ if (wantPlay) setStatus("Menyambung ke stream…"); });
+  audio.addEventListener("waiting", function(){
+    if (wantPlay) showLoader("plLoading", "Menghubungkan ke siaran " + station().name);
+  });
   audio.addEventListener("error", function(){
     if (!wantPlay) return;
+    if (radioRetry < 1){
+      radioRetry++;
+      setStatus("Siaran tersendat, mencoba lagi…");
+      setTimeout(function(){
+        if (!wantPlay) return;
+        audio.src = station().stream; audio.load(); audio.dataset.needReload = "";
+        playRadio();
+      }, 900);
+      return;
+    }
+    radioRetry = 0;
     wantPlay = false;
-    island.classList.remove("playing");
-    $("islPlay").setAttribute("aria-label", "Putar iSWARA Jakarta");
-    setStatus("Stream terputus — ketuk putar untuk coba lagi.");
+    player.classList.remove("playing");
+    clearLoader("plLoading"); stopElapsed(); renderStation();
+    setStatusFail();
   });
-  $("islVol").addEventListener("input", function(){
+  $("plVol").addEventListener("input", function(){
     audio.volume = this.value / 100;
-    $("islVolVal").textContent = this.value + "%";
+    $("plVolVal").textContent = this.value + "%";
+    store("sinkron-radio-volume", this.value);
   });
-  $("islHide").addEventListener("click", function(){
-    island.classList.add("hidden");
-    $("islRestore").classList.remove("hidden");
+  $("plHide").addEventListener("click", function(){
+    player.classList.add("auto-hidden");
+    $("plRestore").classList.remove("hidden");
   });
-  $("islRestore").addEventListener("click", function(){
-    island.classList.remove("hidden");
-    $("islRestore").classList.add("hidden");
+  $("plRestore").addEventListener("click", function(){
+    player.classList.remove("auto-hidden");
+    $("plRestore").classList.add("hidden");
   });
-  /* Animasi pulsa/EQ berhenti saat tab tidak terlihat. */
+  /* Sembunyi otomatis: kursor menjauh dari player lebih dari
+     180px selama 2,5 detik -> player menyusut jadi chip kecil
+     supaya tidak mengganggu UI lain. Dekatkan kursor ke chip /
+     area atas tengah untuk memunculkannya lagi. */
+  var hideTimer = null;
+  function scheduleHide(){
+    if (hideTimer || player.classList.contains("auto-hidden")) return;
+    hideTimer = setTimeout(function(){
+      hideTimer = null;
+      setOpen(false);
+      player.classList.add("auto-hidden");
+      $("plRestore").classList.remove("hidden");
+    }, 2500);
+  }
+  function cancelHide(){
+    if (hideTimer){ clearTimeout(hideTimer); hideTimer = null; }
+  }
+  document.addEventListener("pointermove", function(e){
+    if (e.pointerType && e.pointerType !== "mouse") return;
+    var r = player.getBoundingClientRect();
+    var dx = Math.max(r.left - e.clientX, 0, e.clientX - r.right);
+    var dy = Math.max(r.top - e.clientY, 0, e.clientY - r.bottom);
+    if (Math.hypot(dx, dy) > 180) scheduleHide(); else cancelHide();
+    /* Muncul lagi bila kursor mendekati chip / atas tengah */
+    if (player.classList.contains("auto-hidden")){
+      var c = $("plRestore").getBoundingClientRect();
+      var nearChip = e.clientX > c.left - 60 && e.clientX < c.right + 60 &&
+                     e.clientY > c.top - 40 && e.clientY < c.bottom + 60;
+      if (nearChip){
+        player.classList.remove("auto-hidden");
+        $("plRestore").classList.add("hidden");
+        cancelHide();
+      }
+    }
+  }, { passive: true });
+  player.addEventListener("pointerenter", cancelHide);
+  /* Animasi berhenti saat tab tidak terlihat. */
   document.addEventListener("visibilitychange", function(){
-    island.classList.toggle("paused-anim", document.hidden);
+    player.classList.toggle("paused-anim", document.hidden);
   });
   /* ---------- Autoplay saat halaman dibuka ---------- */
   var autoplayArmed = false;
@@ -1449,9 +1868,9 @@ document.addEventListener("error", function(e){
       document.removeEventListener("pointerdown", go, true);
       document.removeEventListener("keydown", go, true);
       autoplayArmed = false;
-      /* Ketukan di dalam island ditangani tombol putarnya
-         sendiri — jangan mulai dua kali. */
-      if (e && e.target && e.target.closest && e.target.closest("#island")) return;
+      /* Ketukan di dalam player ditangani tombolnya sendiri —
+         jangan mulai dua kali. */
+      if (e && e.target && e.target.closest && e.target.closest("#player")) return;
       if (audio.paused) playRadio();
     }
     document.addEventListener("pointerdown", go, true);
@@ -1459,8 +1878,7 @@ document.addEventListener("error", function(e){
   }
   function tryAutoplay(){
     wantPlay = true;
-    setStatus("Menyambung ke stream…");
-    if (!audio.getAttribute("src")) audio.src = STREAM;
+    if (!audio.getAttribute("src")) audio.src = station().stream;
     var pr = audio.play();
     if (!pr || !pr.catch) return;
     pr.catch(function(){
@@ -1471,10 +1889,318 @@ document.addEventListener("error", function(e){
       audio.pause();
       audio.removeAttribute("src");
       try { audio.load(); } catch (e) {}
-      island.classList.remove("playing");
-      setStatus("Ketuk di mana saja untuk menyalakan radio — volume mulai 10%.");
+      audio.dataset.needReload = "1";
+      player.classList.remove("playing");
+      clearLoader("plLoading");
+      setStatus("Tekan di mana saja untuk menyalakan radio. Volume awal " +
+        Math.round(audio.volume * 100) + "%.");
       armAutoplayOnInteract();
     });
   }
-  tryAutoplay();
+  renderStation();
+  setStatus("Tekan tombol putar untuk mendengarkan " + station().name + ".");
+})();
+
+/* ---------- Eye tracker di masthead ----------
+   Komponen Bencho di js/eye-tracker.js (EyeTracker.mount).
+   within "body": mata mengikuti kursor di mana pun di web ini. */
+if (window.EyeTracker && $("eyeTracker")) {
+  EyeTracker.mount($("eyeTracker"), {
+    size: 72, shape: "Cube", eyes: "Slant",
+    follow: 60, bounce: 30, within: "body"
+  });
+}
+
+/* ---------- Data contoh untuk tutorial ----------
+   10 guru + 8 foto dummy, dimuat lewat jalur yang sama dengan
+   import asli (applyAoa + addPhotos) supaya hasil pencocokan,
+   thumbnail, dan export-nya nyata: 7 nama cocok persis, 1 mirip
+   ("Dewi Lestarii.jpg" untuk Dewi Lestari), 2 belum cocok
+   (Rizky Ramadhan, Fitri Handayani). Foto dummy digambar di
+   canvas: potret inisial berwarna. */
+function dummyPhotoFile(name, hue){
+  var fileName = name + ".jpg";
+  function fallback(){
+    return new File([], fileName, { type: "image/jpeg" });
+  }
+  try {
+    var cv = document.createElement("canvas");
+    cv.width = 400; cv.height = 600;
+    var ctx = cv.getContext("2d");
+    if (!ctx || !cv.toBlob) return Promise.resolve(fallback());
+    var grad = ctx.createLinearGradient(0, 0, 0, 600);
+    grad.addColorStop(0, "hsl(" + hue + ",45%,72%)");
+    grad.addColorStop(1, "hsl(" + hue + ",45%,52%)");
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, 400, 600);
+    ctx.fillStyle = "hsla(" + hue + ",40%,30%,.55)";
+    ctx.beginPath(); ctx.arc(200, 240, 95, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(200, 560, 150, 130, 0, Math.PI, 0); ctx.fill();
+    var initials = name.split(" ").map(function(w){ return w[0]; }).slice(0, 2).join("");
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "700 84px sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(initials, 200, 248);
+    ctx.font = "600 30px sans-serif";
+    ctx.fillText(name, 200, 540);
+    return new Promise(function(res){
+      cv.toBlob(function(blob){
+        res(blob ? new File([blob], fileName, { type: "image/jpeg" }) : fallback());
+      }, "image/jpeg", 0.85);
+    });
+  } catch (e) { return Promise.resolve(fallback()); }
+}
+function loadDummyExcel(){
+  var teachers = [
+    ["Ahmad Fauzi", "Matematika"], ["Siti Rahmawati", "Bahasa Indonesia"],
+    ["Budi Santoso", "IPA"], ["Dewi Lestari", "Bahasa Inggris"],
+    ["Andi Pratama", "IPS"], ["Rina Amelia", "Seni Budaya"],
+    ["Joko Prasetyo", "PJOK"], ["Maya Kusuma", "Informatika"],
+["Rizky Ramadhan", "Agama"], ["Fitri Handayani", "PKn"],
+    ["Dr. Bambang Sutrisno, S.Pd", "Sejarah"], ["Citra Lestari", "Sosiologi"],
+    ["Ahmad Fauzi", "Matematika (kelas lain)"]
+  ];
+  state.workbook = null;
+  $("sheetField").classList.add("hidden");
+  $("excelName").textContent = "contoh-10-guru.xlsx · data contoh";
+  $("excelName").classList.remove("hidden");
+  $("dropExcel").classList.add("has");
+  applyAoa([["Nama Guru", "Mata Pelajaran"]].concat(teachers));
+}
+function loadDummyPhotos(){
+  var photoNames = ["Ahmad Fauzi", "Siti Rahmawati", "Budi Santoso", "Dewi Lestarii",
+    "Andi Pratama", "Rina Amelia", "Joko Prasetyo", "Maya Kusuma",
+    "Bambang Sutrisno", "02 Citra Lestari", "Dedi Kurniawan"];
+  return Promise.all(photoNames.map(function(n, i){
+    return dummyPhotoFile(n, (i * 45) % 360);
+  })).then(function(files){
+    addPhotos(files.map(function(f){
+      return { file: f, rel: "Foto Guru Contoh/" + f.name };
+    }));
+  });
+}
+
+/* ---------- Tutorial kunjungan pertama ----------
+   Kartu tooltip per langkah (judul, deskripsi, titik langkah,
+   tombol panah) menunjuk elemen aslinya dengan ring sorot —
+   termasuk baris tabel contoh per status dan tiap pengaturan
+   Data Merge dari atas ke bawah. Eye tracker Bencho duduk di
+   kepala kartu seolah dia yang menjelaskan, teksnya diketik
+   huruf demi huruf. Dummy dimasukkan berurutan setelah teks
+   langkahnya selesai diketik: Excel di langkah Excel, foto
+   menunggu langkah folder foto. Di langkah export file contoh
+   diunduh otomatis; menekan centang selesai membersihkan
+   seluruh data dummy. Klik di luar kartu / tombol tutup /
+   Escape tidak langsung keluar: ditanya dulu mau lewati atau
+   lanjut, dan kalau lewati data dummy ikut dihapus supaya
+   tidak tercampur data asli pengguna. Muncul sekali per
+   perangkat (localStorage), bisa diulang lewat tombol
+   "Lihat tutorial". */
+(function(){
+  var KEY = "sinkron-tutorial-selesai-v15";
+  var STEPS = [
+    { target: "dropExcel", title: "Mulai dari file Excel", load: "excel",
+      text: "Halo! Di sini pilih file Excel. Contoh 13 baris kumasukkan, ada kasus bermasalahnya." },
+    { target: "dropFoto", title: "Tambahkan folder foto", load: "photos",
+      text: "Di sini pilih folder foto. Contoh 11 foto kumasukkan sekarang." },
+    { target: "stats", title: "Hasil pencocokan",
+      text: "Hasilnya: 10 cocok, 3 belum cocok, 1 foto tidak terpakai." },
+    { row: 0, title: "Cocok persis · 100%",
+      text: "Nama dan file foto sama persis. Aman." },
+    { row: 3, title: "Mirip karena typo · 92%",
+      text: "File foto typo: “Dewi Lestarii”. Mirip 92%, wajib dicek. Seperti “Jokowi Dodo” jadi “Jokowi Dod”." },
+    { row: 8, title: "Belum cocok",
+      text: "Tidak ada fotonya. Bisa pilih manual atau pakai foto pengganti." },
+    { row: 10, title: "Kasus: ada gelar",
+      text: "Excel menulis “Dr. Bambang Sutrisno, S.Pd”, fotonya cuma “Bambang Sutrisno”. Ditandai mirip: cek fotonya, kalau benar biarkan. Solusi: samakan penulisan nama." },
+    { row: 11, title: "Kasus: foto bernomor",
+      text: "File fotonya “02 Citra Lestari”, ada nomor urutnya. Tetap ketemu, ditandai mirip. Solusi: hapus nomor dari nama file biar cocok persis." },
+    { row: 12, title: "Kasus: nama dobel",
+      text: "Ahmad Fauzi muncul dua kali di Excel, fotonya cuma satu. Baris dobel ini belum cocok. Solusi: hapus baris dobelnya, atau pilih foto manual." },
+    { target: "extraSection", title: "Kasus: foto tidak terpakai", openExtra: true,
+      text: "Foto Dedi Kurniawan tidak ada namanya di Excel, jadi tidak masuk file hasil. Solusi: tambahkan namanya ke Excel, atau abaikan." },
+    { target: "outRowPath", title: "Atur Data Merge · isi kolom foto",
+      text: "Pilih isi kolom foto: relatif, nama file, atau path lengkap." },
+    { target: "outGroupSep", title: "Pemisah, format, nama kolom",
+      text: "Atur pemisah, format file, dan nama kolom @Foto." },
+    { target: "outRowPh", title: "Foto pengganti", enablePh: true,
+      text: "Kunyala-kan: baris tanpa foto diisi foto-kosong.jpg." },
+    { target: "btnDownload", title: "Export hasilnya", load: "download",
+      text: "File contoh sudah terunduh. Tekan centang, dummy kubersihkan." }
+  ];
+  var card = $("tutCard"), bk = $("tutBk"), idx = -1;
+  var highlighted = [];
+  var loaded = { excel: false, photos: false };
+  var typeTimer = 0, typing = false, fullText = "", pendingLoad = null;
+  var photosLoading = false;
+  var reduceMotion = window.matchMedia &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function seen(){
+    try { return localStorage.getItem(KEY) === "1"; } catch (e) { return false; }
+  }
+  function markSeen(){
+    try { localStorage.setItem(KEY, "1"); } catch (e) {}
+  }
+  /* Eye tracker kecil di kartu: dia yang "menjelaskan", matanya
+     mengikuti kursor ke mana pun di halaman. */
+  var eyeMounted = false;
+  function mountEye(){
+    if (eyeMounted || !window.EyeTracker || !$("tutEye")) return;
+    eyeMounted = true;
+    EyeTracker.mount($("tutEye"), {
+      size: 46, shape: "Cube", eyes: "Slant",
+      follow: 60, bounce: 30, idle: true
+    });
+  }
+  /* Teks diketik huruf demi huruf seperti bubble poke eye
+     tracker; klik panah saat mengetik = tampilkan penuh dulu. */
+  function typeText(text){
+    var el = $("tutText");
+    fullText = text;
+    clearInterval(typeTimer);
+    if (reduceMotion){ el.textContent = text; el.classList.remove("typing"); typing = false; return; }
+    typing = true;
+    el.classList.add("typing");
+    el.textContent = "";
+    var k = 0;
+    typeTimer = setInterval(function(){
+      k += 2;
+      el.textContent = text.slice(0, k);
+      if (k >= text.length) finishTyping();
+    }, 24);
+  }
+  function finishTyping(){
+    clearInterval(typeTimer);
+    typing = false;
+    var el = $("tutText");
+    el.textContent = fullText;
+    el.classList.remove("typing");
+    doPendingLoad();
+  }
+  /* Aksi langkah tidak jalan bersamaan dengan tooltip muncul:
+     penjelasan diketik dulu sampai selesai, baru datanya masuk
+     (atau file diunduh, di langkah export). */
+  function doPendingLoad(){
+    if (!pendingLoad) return;
+    var what = pendingLoad;
+    pendingLoad = null;
+    if (what === "excel" && !loaded.excel){
+      loaded.excel = true;
+      loadDummyExcel();
+    } else if (what === "photos" && !loaded.photos){
+      loaded.photos = true;
+      photosLoading = true;
+      loadDummyPhotos().then(function(){ photosLoading = false; },
+        function(){ photosLoading = false; });
+    } else if (what === "download"){
+      $("btnDownload").click();
+    }
+  }
+  function stepEls(step){
+    if (step.row != null){
+      var tr = document.querySelector('#tbody tr[data-row="' + step.row + '"]');
+      return tr ? [tr] : [];
+    }
+    var ids = step.targets || [step.target];
+    return ids.map(function(id){ return $(id); }).filter(Boolean);
+  }
+  function clearHighlight(){
+    highlighted.forEach(function(el){ el.classList.remove("tut-target"); });
+    highlighted = [];
+  }
+  /* Kartu diam di bawah tengah layar (CSS) — tidak pindah-pindah
+     mengikuti target, jadi tombol Lewati/lanjut selalu di tempat
+     yang sama. Yang bergerak hanya halaman: target digeser ke
+     area atas, di atas kartu. */
+  function place(){}
+  function show(i){
+    idx = i;
+    clearHighlight();
+    var step = STEPS[idx];
+    highlighted = stepEls(step);
+    $("tutTitle").textContent = step.title;
+    $("tutDots").innerHTML = STEPS.map(function(_, k){
+      return '<i class="' + (k === idx ? "on" : "") + '"></i>';
+    }).join("");
+    var last = idx === STEPS.length - 1;
+    $("tutNext").classList.toggle("last", last);
+    $("tutNext").setAttribute("aria-label", last ? "Selesai" : "Langkah berikutnya");
+    bk.classList.remove("hidden");
+    card.classList.remove("hidden");
+    document.body.classList.add("tut-open");
+    mountEye();
+    highlighted.forEach(function(el){ el.classList.add("tut-target"); });
+    if (highlighted.length){
+      var el0 = highlighted[0];
+      requestAnimationFrame(function(){
+        /* Target berhenti dekat di atas kartu (jarak ±76px),
+           bukan jauh di atas layar. Kalau target lebih tinggi
+           dari ruang yang tersedia, sejajarkan atasnya. */
+        var r = el0.getBoundingClientRect();
+        var cardTop = window.innerHeight - card.offsetHeight - 16;
+        var delta = (r.height <= cardTop - 76 - 104)
+          ? r.bottom - (cardTop - 76)
+          : r.top - 104;
+        window.scrollBy({ top: delta, behavior: "smooth" });
+      });
+    }
+    if (step.openExtra && $("extraSection")) $("extraSection").open = true;
+    if (step.enablePh && !$("phEnable").checked){
+      $("phEnable").checked = true;
+      $("phEnable").dispatchEvent(new Event("change"));
+      /* render ulang bisa mengganti baris tabel: sorot ulang */
+      clearHighlight();
+      highlighted = stepEls(step);
+      highlighted.forEach(function(el){ el.classList.add("tut-target"); });
+    }
+    pendingLoad = step.load || null;
+    typeText(step.text);
+    if (!typing) doPendingLoad();
+    setTimeout(place, 380);
+    place();
+  }
+  function close(cleanDummy){
+    clearInterval(typeTimer);
+    typing = false;
+    pendingLoad = null;
+    clearHighlight();
+    idx = -1;
+    bk.classList.add("hidden");
+    card.classList.add("hidden");
+    document.body.classList.remove("tut-open");
+    markSeen();
+    if (cleanDummy){
+      resetAll();
+      toast("Tutorial selesai. Data dummy sudah dibersihkan.");
+    }
+  }
+  /* Lewati itu sederhana: satu tombol Lewati (atau X / Escape)
+     langsung menutup tutorial dan menghapus seluruh dummy.
+     Klik di luar kartu tidak melakukan apa-apa — backdrop
+     menghalangi klik ke halaman selama tutorial berjalan. */
+  function skip(){ close(true); }
+  function start(){
+    /* Catat perangkat ini sudah diberi tutorial sejak pertama
+       tampil — reload di tengah jalan tidak memunculkannya lagi.
+       Catatannya di localStorage browser perangkat ini; tombol
+       Lihat tutorial tetap bisa mengulang kapan pun. */
+    markSeen();
+    loaded = { excel: false, photos: false };
+    resetAll();
+    show(0);
+    $("tutNext").focus({ preventScroll: true });
+  }
+  $("tutNext").addEventListener("click", function(){
+    if (typing){ finishTyping(); return; }
+    if (photosLoading) return; /* tunggu foto dummy selesai dimuat */
+    if (idx >= STEPS.length - 1) close(true); else show(idx + 1);
+  });
+  $("tutSkip").addEventListener("click", skip);
+  $("tutClose").addEventListener("click", skip);
+  document.addEventListener("keydown", function(e){
+    if (e.key === "Escape" && idx >= 0) skip();
+  });
+  window.addEventListener("resize", place);
+  window.addEventListener("scroll", place, { passive: true });
+  $("btnTutorial").addEventListener("click", start);
+  if (!seen()) setTimeout(start, 700);
 })();

@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
-    <meta name="description" content="Samakan nama di file Excel/CSV dengan nama file foto, lalu unduh file Data Merge (.txt/.csv) siap pakai untuk Adobe InDesign. Semua proses berjalan lokal di browser." />
+    <meta name="description" content="Cocokkan nama di Excel/CSV dengan nama file foto, lalu unduh file Data Merge untuk Adobe InDesign. File diproses langsung di browser, tanpa diunggah ke server." />
     <link rel="icon" href="data:," />
     <title>Sinkron Excel &amp; Foto — Data Merge InDesign</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -13,65 +13,94 @@
     <link rel="stylesheet" href="css/style.css" />
   </head>
   <body>
-    <!-- Dynamic Island: radio live iSWARA Jakarta (stream publik, tanpa API key) -->
-    <div class="island" id="island">
-      <div class="isl-head">
-        <span class="isl-dot" aria-hidden="true"></span>
-        <button class="isl-expand" id="islExpand" type="button" aria-expanded="false" aria-controls="islPanel" aria-label="Buka panel radio iSWARA Jakarta">
-          <span class="isl-name">iSWARA <em>Jakarta</em></span>
-          <span class="isl-freq">101.4 FM</span>
-          <span class="isl-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    <!-- Player radio iSWARA multi-kota, UI/UX mengikuti pola
+         "Now playing" Bencho (bar kecil membuka jadi player penuh).
+         Stream publik Radiojar, tanpa API key. Tanpa src di HTML:
+         alamat stream dipasang JS hanya saat radio benar-benar
+         diputar, jadi membuka halaman tidak memicu unduhan stream
+         sebelum autoplay diputuskan browser. -->
+    <div class="player" id="player">
+      <div class="pl-bar">
+        <button class="pl-expand" id="plExpand" type="button" aria-expanded="false" aria-controls="plPanel" aria-label="Buka player radio iSWARA">
+          <span class="pl-sleeve" id="plSleeve" aria-hidden="true"></span>
+          <span class="pl-meta">
+            <span class="pl-name" id="plName">iSWARA Jakarta</span>
+            <span class="pl-sub" id="plSub">101.4 FM · Siaran langsung</span>
+          </span>
         </button>
-        <button class="isl-play" id="islPlay" type="button" aria-label="Putar iSWARA Jakarta">
+        <button class="pl-skip" id="plPrev" type="button" aria-label="Stasiun sebelumnya">
+          <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="2.4" y="3" width="2" height="10" rx="1"/><path d="M13.6 3.6v8.8c0 .8-.9 1.3-1.6.9L6.2 8.9a1 1 0 0 1 0-1.8l5.8-4.4c.7-.5 1.6 0 1.6.9z"/></svg>
+        </button>
+        <button class="pl-play" id="plPlay" type="button" aria-label="Putar iSWARA Jakarta">
           <svg class="ic-play" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.3v11.4c0 .8.9 1.3 1.6.9l8.6-5.7c.6-.4.6-1.4 0-1.8L5.6 1.4C4.9 1 4 1.5 4 2.3z"/></svg>
           <svg class="ic-pause" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3" y="2.5" width="3.6" height="11" rx="1"/><rect x="9.4" y="2.5" width="3.6" height="11" rx="1"/></svg>
         </button>
+        <button class="pl-skip" id="plNext" type="button" aria-label="Stasiun berikutnya">
+          <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="11.6" y="3" width="2" height="10" rx="1"/><path d="M2.4 3.6v8.8c0 .8.9 1.3 1.6.9l5.8-4.4a1 1 0 0 0 0-1.8L4 2.7c-.7-.5-1.6 0-1.6.9z"/></svg>
+        </button>
       </div>
-      <div class="isl-panel" id="islPanel">
-        <div class="isl-live"><span class="st" id="islLiveLabel">Live streaming</span><span class="freq">Jakarta · 101.4 FM</span></div>
-        <div class="isl-station">iSWARA Jakarta</div>
-        <p class="isl-status" id="islStatus">Ketuk tombol putar untuk mendengarkan.</p>
-        <div class="isl-vol">
+      <div class="pl-progress" aria-hidden="true"><i></i></div>
+      <div class="pl-panel-wrap"><div class="pl-panel" id="plPanel">
+        <div class="pl-now">
+          <div class="pl-live-row">
+            <span class="pl-live" id="plLiveLabel">Siaran langsung</span>
+            <button class="pl-fav" id="plFav" type="button" aria-pressed="false" aria-label="Jadikan stasiun favorit">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 12.6 12 20l-7.5-7.4A5 5 0 1 1 12 6.2a5 5 0 1 1 7.5 6.4z"/></svg>
+            </button>
+          </div>
+          <div class="pl-recent" id="plRecent" aria-label="Lagu terakhir"></div>
+          <p class="pl-status" id="plStatus">Tekan tombol putar untuk mulai mendengarkan.</p>
+          <div class="load-slot" id="plLoading"></div>
+          <div class="pl-times"><span id="plElapsed">0:00</span><span>LIVE</span></div>
+        </div>
+        <div class="pl-stations" id="plStations" role="listbox" aria-label="Pilih stasiun iSWARA"></div>
+        <div class="pl-vol">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9.4 9.4 0 0 1 0 13"/></svg>
-          <input type="range" id="islVol" min="0" max="100" value="10" aria-label="Volume radio" />
-          <span class="vv" id="islVolVal">10%</span>
+          <input type="range" id="plVol" min="0" max="100" value="10" aria-label="Volume radio" />
+          <span class="vv" id="plVolVal">10%</span>
         </div>
-        <div class="isl-actions">
-          <button class="isl-ghost" id="islHide" type="button">Sembunyikan</button>
-          <a class="isl-link" href="https://iswaranetwork.com/" target="_blank" rel="noopener">iswaranetwork.com</a>
+        <div class="pl-actions">
+          <button class="pl-ghost" id="plHide" type="button">Sembunyikan</button>
+          <a class="pl-link" href="https://iswaranetwork.com/" target="_blank" rel="noopener">iswaranetwork.com</a>
         </div>
-      </div>
+      </div></div>
     </div>
-    <button class="isl-restore hidden" id="islRestore" type="button" aria-label="Tampilkan lagi radio iSWARA"><i aria-hidden="true"></i>iSWARA 101.4</button>
-    <!-- Tanpa src di HTML: alamat stream dipasang JS hanya saat radio
-         benar-benar diputar, jadi membuka halaman tidak memicu unduhan
-         stream apa pun sebelum autoplay diputuskan browser. -->
+    <button class="pl-restore hidden" id="plRestore" type="button" aria-label="Tampilkan lagi radio iSWARA"><i aria-hidden="true"></i><span id="plRestoreText">iSWARA Jakarta 96.0</span></button>
     <audio id="radioAudio" preload="none"></audio>
 
     <div class="wrap">
       <header class="masthead">
         <div class="mast-row">
-          <h1>Sinkron Excel &amp; Foto untuk InDesign</h1>
-          <p class="lede">Samakan nama di Excel dengan nama file foto, lalu unduh file Data Merge untuk Adobe InDesign. Ribuan nama dan foto diproses bertahap — halaman tetap bisa dipakai selama proses berjalan.</p>
+          <div class="mast-main">
+            <p class="mast-eyebrow">Tool Data Merge · Adobe InDesign</p>
+            <h1>Sinkron Excel &amp; Foto untuk InDesign</h1>
+            <p class="lede">Cocokkan nama di Excel dengan nama file foto, lalu unduh file Data Merge untuk Adobe InDesign. Semua file diproses di browser ini — tidak ada yang diunggah ke server.</p>
+            <div class="mast-actions">
+              <button class="btn sm" id="btnTutorial" type="button">Lihat tutorial</button>
+              <span class="mast-note">Tanpa upload · Tanpa akun</span>
+            </div>
+          </div>
+          <div class="mast-eye" aria-hidden="true"><div id="eyeTracker"></div></div>
         </div>
         <ol class="steps" id="steps">
-          <li id="st1"><b>01</b> Upload Excel</li>
+          <li id="st1"><b>01</b> Pilih file Excel</li>
           <li id="st2"><b>02</b> Pilih folder foto</li>
-          <li id="st3"><b>03</b> Cek pencocokan</li>
-          <li id="st4"><b>04</b> Unduh file merge</li>
+          <li id="st3"><b>03</b> Periksa hasil</li>
+          <li id="st4"><b>04</b> Unduh Data Merge</li>
         </ol>
       </header>
 
       <section class="card" aria-labelledby="h-sumber">
-        <div class="card-head"><span class="idx">01</span><h2 id="h-sumber">Sumber data</h2><span class="sub">Kedua file diproses lokal di browser ini.</span></div>
+        <div class="card-head"><span class="idx">01</span><h2 id="h-sumber">Sumber data</h2><span class="sub">Pilih file Excel dan folder fotonya.</span></div>
         <div class="grid2">
           <div class="drop-wrap" id="wrapExcel">
             <div class="drop-tag"><span>Excel / CSV</span><span class="st" id="stExcel">belum dipilih</span></div>
             <div class="drop" id="dropExcel" role="button" tabindex="0" aria-label="Pilih file Excel">
-              <div class="big">Pilih file, atau jatuhkan di sini</div>
-              <div class="small">.xlsx · .xls · .xlsm · .csv — baris pertama = judul kolom</div>
+              <div class="big">Pilih file Excel atau seret ke sini</div>
+              <div class="small">.xlsx · .xls · .xlsm · .csv · Baris pertama berisi judul kolom</div>
               <div class="fname hidden" id="excelName"></div>
             </div>
+            <div class="load-slot" id="excelLoading"></div>
             <input type="file" id="fileExcel" accept=".xlsx,.xls,.xlsm,.csv" class="hidden" />
             <div class="inline-fields">
               <div class="field hidden" id="sheetField">
@@ -87,13 +116,14 @@
           <div class="drop-wrap" id="wrapFoto">
             <div class="drop-tag"><span>Folder foto</span><span class="st" id="stFoto">belum dipilih</span></div>
             <div class="drop" id="dropFoto" role="button" tabindex="0" aria-label="Pilih folder foto">
-              <div class="big">Pilih folder, atau jatuhkan di sini</div>
-              <div class="small">JPG · PNG · TIF · WEBP — subfolder ikut terbaca</div>
+              <div class="big">Pilih folder foto atau seret ke sini</div>
+              <div class="small">JPG · PNG · TIF · WEBP · Foto di subfolder ikut terbaca</div>
               <div class="fname hidden" id="fotoName"></div>
             </div>
+            <div class="load-slot" id="fotoLoading"></div>
             <input type="file" id="fileFolder" webkitdirectory directory multiple class="hidden" />
             <div style="margin-top:10px">
-              <button class="btn sm" id="btnFiles" type="button">atau pilih file foto satu-satu</button>
+              <button class="btn sm" id="btnFiles" type="button">Pilih file foto satu per satu</button>
               <input type="file" id="fileMulti" accept="image/*,.tif,.tiff" multiple class="hidden" />
             </div>
           </div>
@@ -103,6 +133,7 @@
         </div>
       </section>
 
+      <div class="wait-bar hidden" id="waitBar"></div>
       <section id="hasilSection" class="hidden">
         <div class="stats" id="stats"></div>
         <div class="workgrid">
@@ -110,10 +141,10 @@
           <div class="card-head">
             <span class="idx">02</span>
             <h2>Hasil pencocokan</h2>
-            <span class="sub">Klik foto untuk memperbesar. Yang belum ketemu, pasangkan lewat “Pilih foto” atau saran nama mirip.</span>
+            <span class="sub">Klik foto untuk melihatnya lebih besar. Nama yang belum cocok bisa dipasangkan manual atau lewat saran nama mirip.</span>
           </div>
           <div class="progress hidden" id="procBar"><i></i></div>
-          <p class="proc-note hidden" id="procNote"></p>
+          <div class="proc-note hidden" id="procNote"></div>
           <div class="toolbar sticky">
             <input type="text" id="searchBox" class="searchbox" placeholder="Cari nama…" aria-label="Cari nama" />
             <div class="seg" role="group" aria-label="Filter status">
@@ -122,14 +153,14 @@
             </div>
             <div class="spacer"></div>
             <span class="summary" id="matchSummary"></span>
-            <button class="btn sm jump" id="btnJumpOutput" type="button">File merge ↓</button>
+            <button class="btn sm jump" id="btnJumpOutput" type="button">Lihat Data Merge ↓</button>
           </div>
           <div class="tablewrap">
             <table>
-              <thead><tr><th>No</th><th>Nama (dari Excel)</th><th>Foto yang cocok</th><th>Status</th><th>Aksi</th></tr></thead>
+              <thead><tr><th>No</th><th>Nama di Excel</th><th>Foto</th><th>Status</th><th>Aksi</th></tr></thead>
               <tbody id="tbody"></tbody>
             </table>
-            <div class="empty hidden" id="emptyState">Tidak ada baris yang sesuai filter.</div>
+            <div class="empty hidden" id="emptyState">Tidak ada nama yang sesuai dengan pencarian atau filter ini.</div>
           </div>
           <div class="pager">
             <span id="pageInfo"></span>
@@ -138,7 +169,7 @@
           </div>
           <details class="extras hidden" id="extraSection">
             <summary>Foto yang tidak terpakai <span id="extraCount" style="color:var(--ink2);font-weight:600"></span></summary>
-            <p style="color:var(--ink2);font-size:13px">Ada di folder, tapi namanya tidak ada di Excel (atau belum dipasangkan).</p>
+            <p style="color:var(--ink2);font-size:13px">Foto ini ada di folder, tetapi belum terhubung ke nama mana pun di Excel.</p>
             <div class="chips" id="extraChips"></div>
           </details>
         </div>
@@ -146,38 +177,39 @@
         <section id="outputSection" class="hidden">
         <div class="card output-card">
           <div class="output-head">
-            <h2><span class="idx">03</span> File untuk InDesign Data Merge</h2>
-            <p>File teks siap dipilih sebagai <em>Data Source</em>. Kolom foto diawali <code>@</code> supaya InDesign membacanya sebagai gambar, bukan teks.</p>
+            <h2><span class="idx">03</span> File Data Merge InDesign</h2>
+            <p>Pilih file ini sebagai <em>Data Source</em> di InDesign. Nama kolom foto diawali <code>@</code> agar InDesign membacanya sebagai gambar.</p>
           </div>
           <div class="output-body">
-            <div class="out-row">
+            <div class="out-row" id="outRowPath">
               <span class="out-label" id="lblPathMode">Isi kolom foto</span>
-              <p class="out-hint">Path relatif bekerja kalau file merge dan folder foto tetap satu paket.</p>
+              <p class="out-hint">Relatif mengikuti struktur folder foto. Nama file hanya menulis nama fotonya. Lengkap menambahkan awalan path buatanmu.</p>
               <div class="seg-ctl" id="pathMode" role="radiogroup" aria-labelledby="lblPathMode">
                 <label><input type="radio" name="pm" value="rel" checked /> Relatif</label>
                 <label><input type="radio" name="pm" value="name" /> Nama file</label>
                 <label><input type="radio" name="pm" value="abs" /> Lengkap</label>
               </div>
               <div class="field hidden out-prefix" id="prefixField">
-                <label for="prefixInput">Awalan path lengkap <span class="hint">— contoh: D:\Foto\Kelas 1\</span></label>
+                <label for="prefixInput">Awalan path <span class="hint">— contoh: D:\Foto\Kelas 1\</span></label>
                 <input type="text" id="prefixInput" placeholder="D:\Foto\Sekolah 1\Kelas 1\" />
               </div>
             </div>
-            <div class="out-row">
+            <div id="outGroupSep">
+            <div class="out-row" id="outRowSep">
               <span class="out-label" id="lblSep">Pemisah path</span>
               <div class="seg-ctl" role="radiogroup" aria-labelledby="lblSep">
                 <label><input type="radio" name="sep" value="\" checked /> Windows&nbsp; \</label>
                 <label><input type="radio" name="sep" value="/" /> Mac&nbsp; /</label>
               </div>
             </div>
-            <div class="out-row">
+            <div class="out-row" id="outRowFmt">
               <span class="out-label" id="lblFmt">Format file</span>
               <div class="seg-ctl" role="radiogroup" aria-labelledby="lblFmt">
-                <label><input type="radio" name="fmt" value="txt" checked /> .txt — tab</label>
-                <label><input type="radio" name="fmt" value="csv" /> .csv — koma</label>
+                <label><input type="radio" name="fmt" value="txt" checked /> .txt (tab)</label>
+                <label><input type="radio" name="fmt" value="csv" /> .csv (koma)</label>
               </div>
             </div>
-            <div class="out-fields">
+            <div class="out-fields" id="outFields">
               <div class="field">
                 <label for="imgColInput">Nama kolom foto</label>
                 <input type="text" id="imgColInput" value="@Foto" />
@@ -187,32 +219,33 @@
                 <input type="text" id="outName" value="data-merge-indesign" />
               </div>
             </div>
-            <div class="out-row">
-              <label class="out-check" style="padding-top:2px"><input type="checkbox" id="phEnable" /><span>Pakai foto pengganti untuk baris tanpa foto<small>Foto yang sudah cocok tidak berubah.</small></span></label>
+            </div>
+            <div class="out-row" id="outRowPh">
+              <label class="out-check"><input type="checkbox" id="phEnable" /><span>Isi baris tanpa foto dengan foto pengganti<small>Baris yang sudah punya foto tidak berubah.</small></span></label>
               <div class="ph-body hidden" id="phBody">
                 <div class="seg-ctl" role="radiogroup" aria-label="Sumber foto pengganti">
                   <label><input type="radio" name="phsrc" value="builtin" checked /> Template bawaan</label>
-                  <label><input type="radio" name="phsrc" value="upload" /> Upload sendiri</label>
+                  <label><input type="radio" name="phsrc" value="upload" /> Gambar sendiri</label>
                 </div>
                 <div id="phBuiltin">
                   <div class="ph-flex">
                     <img class="ph-prev" id="phBuiltinPrev" src="assets/foto-kosong-thumb.jpg" alt="Pratinjau template bawaan no picture: siluet kepala oval dan bahu abu polos di atas latar abu sangat muda, tanpa teks" />
                     <div class="ph-info">
                       <div class="pf">foto-kosong.jpg</div>
-                      <div class="pd">4000 × 6000 px · JPG · tanpa judul/teks</div>
+                      <div class="pd">4000 × 6000 px · JPG · tanpa teks</div>
                       <div class="ph-btns">
-                        <button class="btn sm" id="phDownloadTpl" type="button">Unduh template 4000×6000</button>
+                        <button class="btn sm" id="phDownloadTpl" type="button">Unduh template</button>
                       </div>
                     </div>
                   </div>
                 </div>
                 <div id="phUpload" class="hidden">
                   <div class="ph-flex">
-                    <img class="ph-prev hidden" id="phUploadPrev" alt="Pratinjau foto pengganti hasil upload" />
-                    <div class="ph-prev-empty" id="phUploadEmpty">belum ada file</div>
+                    <img class="ph-prev hidden" id="phUploadPrev" alt="Pratinjau foto pengganti pilihanmu" />
+                    <div class="ph-prev-empty" id="phUploadEmpty">belum ada gambar</div>
                     <div class="ph-info">
                       <div class="pf" id="phUploadName">Belum ada gambar dipilih</div>
-                      <div class="pd" id="phUploadDims">Pilih gambar hasil editanmu sendiri (JPG, PNG, WEBP, TIF…).</div>
+                      <div class="pd" id="phUploadDims">Gunakan gambar buatanmu sendiri. Format JPG, PNG, WEBP, atau TIF.</div>
                       <div class="ph-btns">
                         <button class="btn sm" id="phPickBtn" type="button">Pilih gambar</button>
                         <button class="btn sm" id="phRemoveBtn" type="button" disabled>Hapus</button>
@@ -222,30 +255,23 @@
                   </div>
                   <input type="file" id="phFile" accept="image/*,.tif,.tiff" class="hidden" />
                 </div>
-                <p class="ph-note">Di kolom <code>@Foto</code>, baris kosong akan diisi: <code id="phPathVal">foto-kosong.jpg</code><br/>File pengganti itu perlu benar-benar ada di lokasi path tersebut (ikuti mode path &amp; pemisah di atas) supaya InDesign bisa menemukannya — unduh template/salinannya lalu letakkan di sana.</p>
+                <p class="ph-note">Baris tanpa foto akan diisi <code id="phPathVal">foto-kosong.jpg</code>.<br/>Pastikan file foto pengganti benar-benar ada di path tersebut agar InDesign dapat menemukannya. Unduh template atau salinannya, lalu letakkan di lokasi itu.</p>
               </div>
             </div>
 
-            <h3 style="margin-top:18px">Pratinjau file</h3>
-            <div class="preview">
-              <div class="preview-head"><b id="previewFileName">data-merge-indesign.txt</b><span id="previewCount"></span></div>
-              <pre class="out" id="outPreview"></pre>
-            </div>
-
             <div class="out-actions">
-              <button class="btn primary" id="btnDownload" type="button">Unduh file merge</button>
+              <button class="btn primary" id="btnDownload" type="button">Unduh file Data Merge</button>
               <div class="out-actions-row">
-                <button class="btn" id="btnCopy" type="button">Salin teks</button>
-                <button class="btn" id="btnReport" type="button">Daftar belum cocok</button>
+                <button class="btn" id="btnCopyMiss" type="button">Salin data yang belum cocok</button>
               </div>
             </div>
 
             <div class="howto">
-              <h3>Pakai di InDesign</h3>
+              <h3>Cara pakai di InDesign</h3>
               <ol>
-                <li><b>1</b><span>Buka <em>Window → Utilities → Data Merge</em>, pilih <em>Select Data Source</em>, lalu ambil file hasil unduhan.</span></li>
-                <li><b>2</b><span>Seret kolom <code>@Foto</code> ke frame gambar, dan kolom teks ke frame teks masing-masing.</span></li>
-                <li><b>3</b><span>Klik <em>Create Merged Document</em>. Foto tidak muncul? Cek ejaan nama file dan path-nya.</span></li>
+                <li><b>1</b><span>Buka <em>Window → Utilities → Data Merge</em>. Pilih <em>Select Data Source</em>, lalu pilih file hasil unduhan.</span></li>
+                <li><b>2</b><span>Seret kolom <code>@Foto</code> ke frame gambar dan kolom lainnya ke frame teks.</span></li>
+                <li><b>3</b><span>Klik <em>Create Merged Document</em>. Jika foto tidak muncul, periksa nama file dan path fotonya.</span></li>
               </ol>
             </div>
           </div>
@@ -254,7 +280,7 @@
         </div>
       </section>
 
-      <footer><span>Semua proses berjalan di browser ini — file Excel dan foto tidak diunggah ke server mana pun. © DuxyDux 2026</span><span>Format output: TXT (tab) / CSV — Data Merge InDesign</span></footer>
+      <footer><span>© DuxyDux 2026 · File diproses di browser ini, tidak diunggah ke server.</span><span>Untuk InDesign Data Merge</span></footer>
     </div>
 
     <div class="modal-bk hidden" id="lightBk">
@@ -280,7 +306,7 @@
             <button class="btn sm" id="lbZoomOut" type="button" aria-label="Perkecil (zoom out)">−</button>
             <span class="lb-zoom-pct" id="lbZoomPct" aria-live="polite">100%</span>
             <button class="btn sm" id="lbZoomIn" type="button" aria-label="Perbesar (zoom in)">+</button>
-            <button class="btn sm" id="lbZoomFit" type="button">Pas</button>
+            <button class="btn sm" id="lbZoomFit" type="button">Sesuaikan</button>
           </div>
           <span class="summary lb-count" id="lbCount"></span>
           <button class="btn sm primary lb-change" id="lbChange" type="button">Ganti foto</button>
@@ -292,19 +318,41 @@
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pickerTitle">
         <h2 id="pickerTitle">Pilih foto</h2>
         <p class="who" id="pickerWho"></p>
-        <input type="text" id="pickerSearch" placeholder="Ketik nama file untuk menyaring…" aria-label="Saring foto" />
+        <input type="text" id="pickerSearch" placeholder="Cari nama file foto…" aria-label="Cari foto" />
         <div class="plist" id="pickerList"></div>
         <p class="plist-note" id="pickerNote"></p>
         <div class="toolbar" style="margin:14px 0 0">
-          <button class="btn hidden" id="pickerUnassign" type="button">Lepaskan foto ini</button>
+          <button class="btn hidden" id="pickerUnassign" type="button">Lepaskan pasangan foto</button>
           <div class="spacer"></div>
           <button class="btn" id="pickerClose" type="button">Tutup</button>
         </div>
       </div>
     </div>
 
+    <!-- Tutorial kunjungan pertama: kartu tooltip per langkah -->
+    <div class="tut-bk hidden" id="tutBk"></div>
+    <div class="tut-card hidden" id="tutCard" role="dialog" aria-labelledby="tutTitle">
+      <button class="tut-close" id="tutClose" type="button" aria-label="Tutup tutorial">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg>
+      </button>
+      <div class="tut-head">
+        <div id="tutEye" aria-hidden="true"></div>
+        <h2 id="tutTitle"></h2>
+      </div>
+      <p id="tutText"></p>
+        <div class="tut-foot" id="tutFoot">
+        <button class="tut-skip" id="tutSkip" type="button">Lewati</button>
+        <div class="tut-dots" id="tutDots" aria-hidden="true"></div>
+        <button class="tut-next" id="tutNext" type="button" aria-label="Langkah berikutnya">
+          <svg class="ic-arrow" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8h11M9 3.5 13.5 8 9 12.5"/></svg>
+          <svg class="ic-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 8.5 6 12 13.5 4"/></svg>
+        </button>
+      </div>
+    </div>
+
     <div class="toast" id="toast" role="status"></div>
 
+    <script src="js/eye-tracker.js"></script>
     <script src="js/app.js"></script>
   </body>
 </html>
