@@ -869,3 +869,14 @@ body{padding-top:84px}
 
 /* Dynamic island radio dihapus: konten mulai dari atas */
 body{padding-top:18px}
+
+/* Scribble penunjuk hasil unduhan di pojok kanan atas */
+.scribble{position:fixed;top:54px;right:22px;z-index:60;color:var(--ink);
+  display:flex;align-items:flex-end;gap:2px;pointer-events:none;
+  font-family:"Comic Sans MS","Segoe Print",cursive;font-size:15px;
+  transform:rotate(-4deg);animation:scribble-in .35s ease}
+.scribble svg{width:74px;height:58px}
+.scribble.hidden{display:none}
+@keyframes scribble-in{from{opacity:0;transform:rotate(-4deg) translateY(6px)}to{opacity:1}}
+
+.scribble svg{width:96px;height:76px}

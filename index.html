@@ -82,7 +82,6 @@
           </div>
         </div>
         <div class="minor hidden" id="minorBar">
-          <button class="btn link hidden" id="btnReset" type="button">Reset semua</button>
         </div>
       </section>
 
@@ -233,7 +232,7 @@
         </div>
       </section>
 
-      <footer><span>© DuxyDux 2026 · File diproses di browser ini, tidak diunggah ke server.</span><span>Untuk InDesign Data Merge</span></footer>
+      <footer><span>© DuxyDux 2026 · File diproses di browser ini, tidak diunggah ke server.</span><span id="visitorCount"></span></footer>
     </div>
 
     <div class="modal-bk hidden" id="lightBk">
@@ -306,6 +305,10 @@
     <div class="toast" id="toast" role="status"></div>
 
     <script src="js/eye-tracker.js"></script>
+    <script src="js/match-wasm.js"></script>
     <script src="js/app.js"></script>
+  <div id="scribble" class="scribble hidden" aria-hidden="true">
+      <svg viewBox="0 0 90 70" fill="none"><path d="M8 62 C 30 58, 58 44, 74 16 M74 16 l-14 2 M74 16 l-3 14" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
   </body>
 </html>

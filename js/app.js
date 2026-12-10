@@ -58,6 +58,7 @@ function lev(a, b){
   return prev[n];
 }
 function similarity(a, b){
+  if (wasmSim) return wasmSim(a, b);
   if (!a || !b) return 0;
   if (a === b) return 1;
   var mx = Math.max(a.length, b.length);
@@ -72,6 +73,29 @@ function similarity(a, b){
   }
   return score;
 }
+/* Inti similarity Rust (WebAssembly, wasm/match.wasm).
+   Bila gagal dimuat, similarity JavaScript di atas tetap dipakai. */
+var wasmSim = null;
+(function(){
+  if (!window.WebAssembly || !window.fetch) return;
+  var b64 = window.__MATCH_WASM_B64;
+  if (!b64) return;
+  var bin = atob(b64), buf = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  WebAssembly.instantiate(buf, {})
+    .then(function(res){
+      var ex = res.instance.exports, enc = new TextEncoder();
+      wasmSim = function(a, b){
+        var ab = enc.encode(a), bb = enc.encode(b);
+        var ap = ex.alloc_bytes(ab.length), bp = ex.alloc_bytes(bb.length);
+        new Uint8Array(ex.memory.buffer).set(ab, ap);
+        new Uint8Array(ex.memory.buffer).set(bb, bp);
+        var s = ex.similarity(ap, ab.length, bp, bb.length);
+        ex.free_bytes(ap, ab.length); ex.free_bytes(bp, bb.length);
+        return s;
+      };
+    }).catch(function(){});
+})();
 function esc(s){
   return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
     return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
@@ -723,7 +747,6 @@ function render(){
   var showHasil = complete && revealState === "shown";
   $("hasilSection").classList.toggle("hidden", !showHasil);
   $("outputSection").classList.toggle("hidden", !showHasil);
-  $("btnReset").classList.toggle("hidden", !has);
   $("minorBar").classList.toggle("hidden", !has);
   $("st1").classList.toggle("done", state.rows.length > 0);
   $("st2").classList.toggle("done", state.photos.length > 0);
@@ -1559,7 +1582,6 @@ $("btnCopyMiss").addEventListener("click", function(){
   else { fallbackCopy(txt); done(); }
 });
 
-$("btnReset").addEventListener("click", function(){ resetAll(); toast("Semua data sudah dibersihkan."); });
 
 /* Jaring pengaman foto: gambar mini yang gagal dimuat (format tak
    terdekode, blob sudah dicabut) diganti placeholder inisial —
@@ -2204,4 +2226,29 @@ function loadDummyPhotos(){
   window.addEventListener("scroll", place, { passive: true });
   $("btnTutorial").addEventListener("click", start);
   if (!seen()) setTimeout(start, 700);
+})();
+
+/* Scribble muncul sebentar setelah unduh, menunjuk pojok
+   kanan atas tempat hasil unduhan browser berada. */
+(function(){
+  var btn = $("btnDownload"), sc = $("scribble"), t = null;
+  if (!btn || !sc) return;
+  btn.addEventListener("click", function(){
+    sc.classList.remove("hidden");
+    clearTimeout(t);
+    t = setTimeout(function(){ sc.classList.add("hidden"); }, 6000);
+  });
+  /* Jumlah keseluruhan pemakaian, teks biasa di footer.
+     Abacus: counter gratis tanpa daftar/akun. */
+  var vc = $("visitorCount");
+  if (vc) {
+    /* JSONP: Abacus tidak mengirim header CORS untuk fetch. */
+    window.__datdetdotCount = function(d){
+      if (d && d.value) vc.textContent = d.value + " kali dipakai";
+    };
+    var sc2 = document.createElement("script");
+    sc2.src = "https://abacus.jasoncameron.dev/hit/datdetdot/visits?callback=__datdetdotCount";
+    sc2.async = true;
+    document.head.appendChild(sc2);
+  }
 })();
