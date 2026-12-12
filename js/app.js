@@ -1202,7 +1202,16 @@ function safeFileName(s){
   return String(s || "").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "-").replace(/\s+/g, " ").trim() || "data-merge-indesign";
 }
 function download(name, text, mime){
-  var blob = new Blob(["\ufeff" + text], { type: mime + ";charset=utf-8" });
+  /* InDesign menolak file UTF-8 ber-BOM ("not a supported file
+     format"). Tulis UTF-16LE ber-BOM, format Unicode Text yang
+     dibaca Data Merge. */
+  var buf = new Uint8Array(2 + text.length * 2);
+  buf[0] = 0xFF; buf[1] = 0xFE;
+  for (var i = 0; i < text.length; i++){
+    var c = text.charCodeAt(i);
+    buf[2 + i * 2] = c & 0xFF; buf[3 + i * 2] = c >> 8;
+  }
+  var blob = new Blob([buf], { type: mime + ";charset=utf-16le" });
   var a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = name;
