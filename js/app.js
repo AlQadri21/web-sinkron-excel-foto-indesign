@@ -533,6 +533,9 @@ function loadSheet(name){
   var ws = state.workbook && state.workbook.Sheets ? state.workbook.Sheets[name] : null;
   if (!ws){ showLoadError("Sheet tersebut tidak ditemukan di file ini."); return; }
   var aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "", raw: false });
+  /* Nama file hasil mengikuti file Excel dan sheet-nya,
+     contoh "Data Siswa - XII A", supaya tidak tertukar. */
+  if (state.excelBase) $("outName").value = state.excelBase + " - " + name;
   applyAoa(aoa);
 }
 /* Terapkan data tabel (baris pertama = judul kolom) ke state.
@@ -597,6 +600,7 @@ function handleExcelFile(file){
       if (!names.length){ state.workbook = null; clearLoader("excelLoading"); showLoadError("File ini tidak memiliki sheet."); return; }
       $("sheetSel").innerHTML = names.map(function(n){ return "<option>" + esc(n) + "</option>"; }).join("");
       $("sheetField").classList.toggle("hidden", names.length <= 1);
+      state.excelBase = file.name.replace(/\.[^.]+$/, "");
       $("excelName").textContent = file.name + " · " + names.length + " sheet";
       $("excelName").classList.remove("hidden");
       $("dropExcel").classList.add("has");
