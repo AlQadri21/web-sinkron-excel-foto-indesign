@@ -716,7 +716,7 @@ function render(){
     if (revealTimer){ clearInterval(revealTimer); revealTimer = null; }
   }
   else if (revealState === "idle" && !tutOpen){
-    /* Data baru lengkap: loading 5 detik dengan progres
+    /* Data baru lengkap: loading singkat dengan progres
        [=#......] yang #-nya tumbuh kiri ke kanan, lalu hasil
        muncul dengan transisi halus, tidak tiba-tiba. */
     revealState = "loading";
@@ -727,7 +727,7 @@ function render(){
     bar.classList.remove("hidden");
     var t0 = Date.now();
     revealTimer = setInterval(function(){
-      var pct = Math.min(100, Math.round((Date.now() - t0) / 5000 * 100));
+      var pct = Math.min(100, Math.round((Date.now() - t0) / 600 * 100));
       var filled = Math.max(1, Math.round(pct / 100 * 18));
       var track = $("matchTrack"), pctEl = $("matchPct");
       if (track) track.textContent = "[=" + "#".repeat(filled) + ".".repeat(18 - filled) + "]";
