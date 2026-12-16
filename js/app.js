@@ -1169,6 +1169,7 @@ function currentFmt(){ var el = document.querySelector('input[name="fmt"]:checke
 function currentMode(){ var el = document.querySelector('input[name="pm"]:checked'); return el ? el.value : "rel"; }
 function photoPath(p){
   var sep = currentSep(), mode = currentMode();
+  if (state.zipMode) return "Foto" + sep + p.fileName;
   if (mode === "name") return p.fileName;
   if (mode === "abs"){
     var prefix = $("prefixInput").value.trim();
@@ -1196,9 +1197,30 @@ function buildOutput(){
   });
   return lines.join("\r\n");
 }
+/* Peringatan penempatan file hasil: penyebab paling sering
+   InDesign bilang foto hilang adalah file .txt tertinggal di
+   Downloads, sedangkan path fotonya relatif. Sebut nama folder
+   aslinya supaya pengguna tidak perlu menebak. */
+function pathPlaceText(){
+  var mode = currentMode();
+  var first = state.photos[0];
+  var root = first && first.rel.indexOf("/") >= 0 ? first.rel.split("/")[0] : "";
+  if (mode === "abs"){
+    return $("prefixInput").value.trim()
+      ? "Path Lengkap sudah menunjuk folder foto. File hasil boleh ditaruh di mana saja."
+      : "Isi awalan path folder foto dulu. Tanpa itu, file hasil tetap harus sejajar folder foto.";
+  }
+  if (mode === "name")
+    return "Setelah unduh, taruh file hasil di folder yang sama dengan file foto. Jangan tertinggal di Downloads.";
+  return root
+    ? "Setelah unduh, taruh file hasil sejajar folder \u201c" + root + "\u201d. Jangan di dalam folder itu atau Downloads, nanti InDesign bilang foto hilang."
+    : "Setelah unduh, taruh file hasil di folder yang sama dengan file foto. Jangan tertinggal di Downloads.";
+}
 function renderOutput(){
   var pv = $("phPathVal");
   if (pv){ var v = phVirtual(); pv.textContent = v ? photoPath(v) : "(belum dipilih)"; }
+  var pp = $("pathPlace");
+  if (pp) pp.textContent = state.photos.length ? pathPlaceText() : "";
 }
 /* Nama file dari input pengguna: buang karakter yang dilarang
    sistem file ( / \ : * ? " < > | ) supaya unduhan tidak gagal. */
@@ -1545,13 +1567,105 @@ $("phDownloadTpl").addEventListener("click", function(){
 });
 updatePhUI();
 
+/* Paket ZIP: file Data Merge + foto dalam satu unduhan, path
+   relatif "Foto\nama.jpg" selalu ketemu sesudah diekstrak,
+   tanpa perlu mengatur path manual di InDesign. */
+var _crcTable = null;
+function crc32(bytes){
+  if (!_crcTable){
+    _crcTable = [];
+    for (var n = 0; n < 256; n++){
+      var c = n;
+      for (var k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      _crcTable[n] = c >>> 0;
+    }
+  }
+  var crc = 0xFFFFFFFF;
+  for (var i = 0; i < bytes.length; i++) crc = _crcTable[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+function utf16Bytes(text){
+  var buf = new Uint8Array(2 + text.length * 2);
+  buf[0] = 0xFF; buf[1] = 0xFE;
+  for (var i = 0; i < text.length; i++){
+    var c = text.charCodeAt(i);
+    buf[2 + i * 2] = c & 0xFF; buf[3 + i * 2] = c >> 8;
+  }
+  return buf;
+}
+function makeZip(entries){
+  var enc = new TextEncoder(), chunks = [], central = [], offset = 0;
+  entries.forEach(function(e){
+    var name = enc.encode(e.name), crc = crc32(e.data), size = e.data.length;
+    var head = new DataView(new ArrayBuffer(30));
+    head.setUint32(0, 0x04034b50, true); head.setUint16(4, 20, true);
+    head.setUint16(6, 0x0800, true);
+    head.setUint32(14, crc, true); head.setUint32(18, size, true); head.setUint32(22, size, true);
+    head.setUint16(26, name.length, true);
+    chunks.push(new Uint8Array(head.buffer), name, e.data);
+    var cen = new DataView(new ArrayBuffer(46));
+    cen.setUint32(0, 0x02014b50, true); cen.setUint16(4, 20, true); cen.setUint16(6, 20, true);
+    cen.setUint16(8, 0x0800, true);
+    cen.setUint32(16, crc, true); cen.setUint32(20, size, true); cen.setUint32(24, size, true);
+    cen.setUint16(28, name.length, true); cen.setUint32(42, offset, true);
+    central.push(new Uint8Array(cen.buffer), name);
+    offset += 30 + name.length + size;
+  });
+  var cenSize = central.reduce(function(a, c){ return a + c.length; }, 0);
+  var end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, entries.length, true); end.setUint16(10, entries.length, true);
+  end.setUint32(12, cenSize, true); end.setUint32(16, offset, true);
+  return new Blob(chunks.concat(central, [new Uint8Array(end.buffer)]), { type: "application/zip" });
+}
+$("btnZip").addEventListener("click", function(){
+  var fmt = currentFmt();
+  var base = safeFileName($("outName").value);
+  state.zipMode = true;
+  var text = buildOutput();
+  state.zipMode = false;
+  var entries = [{ name: base + "." + fmt, data: utf16Bytes(text) }];
+  var seen = {}, jobs = [];
+  state.rows.forEach(function(row, ri){
+    var m = state.matches[ri];
+    var p = (m && m.photoId) ? photoById(m.photoId) : null;
+    if (p && p.file && !seen[p.fileName]){
+      seen[p.fileName] = 1;
+      jobs.push(p.file.arrayBuffer().then(function(ab){
+        entries.push({ name: "Foto/" + p.fileName, data: new Uint8Array(ab) });
+      }));
+    }
+  });
+  var vph = phVirtual();
+  var needPh = vph && state.rows.some(function(row, ri){
+    var m = state.matches[ri]; return !(m && m.photoId);
+  });
+  if (needPh && !seen[vph.fileName]){
+    seen[vph.fileName] = 1;
+    if (state.ph.source === "upload" && state.ph.upload){
+      jobs.push(state.ph.upload.arrayBuffer().then(function(ab){
+        entries.push({ name: "Foto/" + vph.fileName, data: new Uint8Array(ab) });
+      }));
+    } else {
+      jobs.push(fetch(BUILTIN_PH_FULL).then(function(r){ return r.arrayBuffer(); }).then(function(ab){
+        entries.push({ name: "Foto/" + vph.fileName, data: new Uint8Array(ab) });
+      }).catch(function(){}));
+    }
+  }
+  Promise.all(jobs).then(function(){
+    downloadBlob(makeZip(entries), base + ".zip");
+    state.downloaded = true;
+    $("st4").classList.add("done");
+    toast("Paket ZIP terunduh. Ekstrak dulu, lalu pilih file di dalamnya sebagai Data Source di InDesign.");
+  });
+});
 $("btnDownload").addEventListener("click", function(){
   var fmt = currentFmt();
   var base = safeFileName($("outName").value);
   download(base + "." + fmt, buildOutput(), "text/plain");
   state.downloaded = true;
   $("st4").classList.add("done");
-  toast("File Data Merge terunduh. Pilih file ini sebagai Data Source di InDesign.");
+  toast("File Data Merge terunduh. " + pathPlaceText());
 });
 function fallbackCopy(txt){
   var ta = document.createElement("textarea");

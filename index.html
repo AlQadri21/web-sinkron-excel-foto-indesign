@@ -145,6 +145,7 @@
                 <label for="prefixInput">Awalan path <span class="hint">— contoh: D:\Foto\Kelas 1\</span></label>
                 <input type="text" id="prefixInput" placeholder="D:\Foto\Sekolah 1\Kelas 1\" />
               </div>
+              <p class="path-place" id="pathPlace"></p>
             </div>
             <div id="outGroupSep">
             <div class="out-row" id="outRowSep">
@@ -213,6 +214,7 @@
 
             <div class="out-actions">
               <button class="btn primary" id="btnDownload" type="button">Unduh file Data Merge</button>
+              <button class="btn" id="btnZip" type="button">Unduh paket lengkap ZIP (file + foto)</button>
               <div class="out-actions-row">
                 <button class="btn" id="btnCopyMiss" type="button">Salin data yang belum cocok</button>
               </div>
@@ -224,7 +226,7 @@
                 <li><b>1</b><span>Buka <em>Window → Utilities → Data Merge</em>. Pilih <em>Select Data Source</em>, lalu pilih file hasil unduhan.</span></li>
                 <li><b>2</b><span>Seret kolom <code>@Foto</code> ke frame gambar dan kolom lainnya ke frame teks.</span></li>
                 <li><b>3</b><span>Foto mau langsung penuh? Menu panel Data Merge → <em>Content Placement Options</em>, Fitting pilih <em>Fill Frames Proportionally</em>, centang <em>Center in Frame</em>.</span></li>
-                <li><b>4</b><span>Klik <em>Create Merged Document</em>. Foto hilang? File hasil harus ditaruh di folder yang sama dengan folder foto, atau pakai path Lengkap.</span></li>
+                <li><b>4</b><span>Klik <em>Create Merged Document</em>. Foto hilang? Pada mode Relatif, file hasil harus sejajar folder foto, bukan di dalam folder itu atau Downloads. Mode Lengkap boleh di mana saja.</span></li>
               </ol>
             </div>
           </div>
