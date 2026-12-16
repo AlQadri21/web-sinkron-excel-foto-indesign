@@ -135,14 +135,14 @@
           <div class="output-body">
             <div class="out-row" id="outRowPath">
               <span class="out-label" id="lblPathMode">Isi kolom foto</span>
-              <p class="out-hint">Relatif mengikuti struktur folder foto. Nama file hanya menulis nama fotonya. Lengkap menambahkan awalan path buatanmu.</p>
+              <p class="out-hint">Lengkap paling aman: alamat foto ditulis penuh, file hasil boleh di mana saja. Buka folder foto di Explorer, klik alamat di atas, salin, tempel di bawah.</p>
               <div class="seg-ctl" id="pathMode" role="radiogroup" aria-labelledby="lblPathMode">
-                <label><input type="radio" name="pm" value="rel" checked /> Relatif</label>
+                <label><input type="radio" name="pm" value="rel" /> Relatif</label>
                 <label><input type="radio" name="pm" value="name" /> Nama file</label>
-                <label><input type="radio" name="pm" value="abs" /> Lengkap</label>
+                <label><input type="radio" name="pm" value="abs" checked /> Lengkap</label>
               </div>
-              <div class="field hidden out-prefix" id="prefixField">
-                <label for="prefixInput">Awalan path <span class="hint">— contoh: D:\Foto\Kelas 1\</span></label>
+              <div class="field out-prefix" id="prefixField">
+                <label for="prefixInput">Alamat folder foto <span class="hint">— contoh: D:\Foto\Kelas 1</span></label>
                 <input type="text" id="prefixInput" placeholder="D:\Foto\Sekolah 1\Kelas 1\" />
               </div>
               <p class="path-place" id="pathPlace"></p>

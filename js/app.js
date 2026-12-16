@@ -1660,6 +1660,11 @@ $("btnZip").addEventListener("click", function(){
   });
 });
 $("btnDownload").addEventListener("click", function(){
+  if (currentMode() === "abs" && !$("prefixInput").value.trim()){
+    toast("Isi alamat folder foto dulu, contoh D:\\Foto\\Kelas 1. Buka foldernya di Explorer, salin alamatnya, tempel di kolom itu.");
+    $("prefixInput").focus();
+    return;
+  }
   var fmt = currentFmt();
   var base = safeFileName($("outName").value);
   download(base + "." + fmt, buildOutput(), "text/plain");
